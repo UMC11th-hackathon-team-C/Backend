@@ -2,6 +2,8 @@ package com.muldeum.backend.global.exception;
 
 import com.muldeum.backend.global.response.ApiResponse;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -26,6 +28,18 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(ErrorCode.INVALID_INPUT_VALUE.getHttpStatus().value())
                 .body(ApiResponse.onFailure(ErrorCode.INVALID_INPUT_VALUE.getCode(), message));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUnreadableMessage(HttpMessageNotReadableException e) {
+        return ResponseEntity.status(400)
+                .body(ApiResponse.onFailure("COMMON400", "요청 JSON 형식이 올바르지 않습니다."));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUploadSizeExceeded(MaxUploadSizeExceededException e) {
+        return ResponseEntity.status(413)
+                .body(ApiResponse.onFailure("COMMON413", "업로드 허용 용량을 초과했습니다."));
     }
 
     @ExceptionHandler(Exception.class)
