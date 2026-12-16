@@ -1,0 +1,93 @@
+package com.muldeum.backend.user.entity;
+
+import com.muldeum.backend.global.common.BaseTimeEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.LocalDate;
+
+// 회원(users) 테이블 매핑 엔티티 (단방향 설계이므로 하위 컬렉션을 두지 않음)
+@Entity
+@Table(name = "users")
+public class User extends BaseTimeEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "login_type", nullable = false, length = 20)
+    private LoginType loginType = LoginType.LOCAL;
+
+    @Column(name = "login_id", unique = true, length = 50)
+    private String loginId;
+
+    @Column(name = "password", length = 255)
+    private String password;
+
+    @Column(name = "kakao_id", unique = true, length = 100)
+    private String kakaoId;
+
+    @Column(name = "nickname", length = 20)
+    private String nickname;
+
+    @Column(name = "mix_count_used", nullable = false)
+    private int mixCountUsed = 0;
+
+    @Column(name = "last_mixed_date")
+    private LocalDate lastMixedDate;
+
+    @Column(name = "refresh_token", length = 512)
+    private String refreshToken;
+
+    @Column(name = "fcm_token", length = 512)
+    private String fcmToken;
+
+    protected User() {
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public LoginType getLoginType() {
+        return loginType;
+    }
+
+    public String getLoginId() {
+        return loginId;
+    }
+
+    public String getPassword() {
+        return password;
+    }
+
+    public String getKakaoId() {
+        return kakaoId;
+    }
+
+    public String getNickname() {
+        return nickname;
+    }
+
+    public int getMixCountUsed() {
+        return mixCountUsed;
+    }
+
+    public LocalDate getLastMixedDate() {
+        return lastMixedDate;
+    }
+
+    public String getRefreshToken() {
+        return refreshToken;
+    }
+
+    public String getFcmToken() {
+        return fcmToken;
+    }
+}
