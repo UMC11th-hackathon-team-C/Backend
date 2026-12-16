@@ -33,7 +33,7 @@ public class User extends BaseTimeEntity {
     @Column(name = "kakao_id", unique = true, length = 100)
     private String kakaoId;
 
-    @Column(name = "nickname", length = 20)
+    @Column(name = "nickname", unique = true, length = 20)
     private String nickname;
 
     @Column(name = "mix_count_used", nullable = false)
@@ -49,6 +49,17 @@ public class User extends BaseTimeEntity {
     private String fcmToken;
 
     protected User() {
+    }
+
+    public static User kakao(String kakaoId) {
+        User user = new User();
+        user.loginType = LoginType.KAKAO;
+        user.kakaoId = kakaoId;
+        return user;
+    }
+
+    public void setInitialNickname(String nickname) {
+        this.nickname = nickname;
     }
 
     public Long getId() {
