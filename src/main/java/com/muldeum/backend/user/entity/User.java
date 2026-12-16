@@ -58,6 +58,15 @@ public class User extends BaseTimeEntity {
         return user;
     }
 
+    public static User local(String loginId, String passwordHash, String nickname) {
+        User user = new User();
+        user.loginType = LoginType.LOCAL;
+        user.loginId = loginId;
+        user.password = passwordHash;
+        user.nickname = nickname;
+        return user;
+    }
+
     public void setInitialNickname(String nickname) {
         this.nickname = nickname;
     }

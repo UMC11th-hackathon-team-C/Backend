@@ -25,6 +25,24 @@ public class AuthOpenApiExamples {
             error(login, ErrorCode.INVALID_KAKAO_TOKEN);
             error(login, ErrorCode.KAKAO_UNAVAILABLE);
 
+            Operation signup = api.getPaths().get("/api/auth/signup").getPost();
+            Operation localLogin = api.getPaths().get("/api/auth/login").getPost();
+            Map<String, Object> localResult = new LinkedHashMap<>(loginResult);
+            localResult.put("needsNickname", false);
+            example(signup, "201", "가입 및 자동 로그인", envelope(true, "COMMON200", "요청에 성공했습니다.", localResult));
+            error(signup, ErrorCode.INVALID_INPUT_VALUE);
+            error(signup, ErrorCode.LOGIN_ID_CONFLICT);
+            error(signup, ErrorCode.NICKNAME_CONFLICT);
+            example(localLogin, "200", "로그인 성공", envelope(true, "COMMON200", "요청에 성공했습니다.", localResult));
+            error(localLogin, ErrorCode.INVALID_INPUT_VALUE);
+            error(localLogin, ErrorCode.INVALID_LOCAL_CREDENTIALS);
+            for (String path : new String[]{"/api/auth/check-login-id", "/api/users/check-nickname"}) {
+                Operation check = api.getPaths().get(path).getGet();
+                example(check, "200", "사용 가능", envelope(true, "COMMON200", "요청에 성공했습니다.", Map.of("available", true)));
+                example(check, "200", "이미 사용 중", envelope(true, "COMMON200", "요청에 성공했습니다.", Map.of("available", false)));
+                error(check, ErrorCode.INVALID_INPUT_VALUE);
+            }
+
             Operation profile = api.getPaths().get("/api/users/me").getGet();
             Operation nickname = api.getPaths().get("/api/users/me/nickname").getPatch();
             Map<String, Object> member = Map.of("userId", 1, "nickname", "진저",
