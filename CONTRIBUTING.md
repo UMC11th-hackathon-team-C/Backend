@@ -17,7 +17,7 @@
 ## 코드
 
 - Java 클래스는 PascalCase, 메서드와 변수는 camelCase로 작성합니다.
-- HTTP 요청과 응답은 `controller`와 `dto`에 두고, 서비스 규칙은 `service`, 데이터 조회와 저장은 `repository`에서 담당합니다.
+- 기능 도메인 안에 `controller`, `service`, `repository`, `dto`를 둡니다. HTTP 처리는 `controller`, 요청·응답 모델은 `dto`, 서비스 규칙은 `service`, 데이터 접근은 `repository`에서 담당합니다.
 - API 동작을 변경하면 Swagger 응답과 팀 API 명세를 함께 확인합니다.
 
 ## PR

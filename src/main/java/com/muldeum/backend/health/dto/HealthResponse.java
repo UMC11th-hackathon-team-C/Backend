@@ -1,4 +1,4 @@
-package com.muldeum.backend.dto;
+package com.muldeum.backend.health.dto;
 
 public record HealthResponse(String status) {
 }

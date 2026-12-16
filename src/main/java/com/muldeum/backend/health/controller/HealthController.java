@@ -1,6 +1,6 @@
-package com.muldeum.backend.controller;
+package com.muldeum.backend.health.controller;
 
-import com.muldeum.backend.dto.HealthResponse;
+import com.muldeum.backend.health.dto.HealthResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
