@@ -70,7 +70,7 @@ public class CollectionController {
     @GetMapping("/monthly")
     public ApiResponse<MonthlyCollectionResponse> getMonthlyCollection(
             @AuthenticationPrincipal Jwt jwt,
-            @Parameter(description = "조회 연도", example = "2026", required = true) @RequestParam(name = "year") int year,
+            @Parameter(description = "조회 연도 (1~9999)", example = "2026", required = true) @RequestParam(name = "year") int year,
             @Parameter(description = "조회 월 (1~12)", example = "12", required = true) @RequestParam(name = "month") int month) {
         return ApiResponse.onSuccess(missionService.getMonthlyCollection(extractUserId(jwt), year, month));
     }

@@ -59,7 +59,7 @@ public class MissionController {
         return ApiResponse.onSuccess(missionService.getTodayMission(extractUserId(jwt)));
     }
 
-    @Operation(summary = "카메라 사진 색상 인증 (C102~C104)", description = "업로드한 사진에서 대표색 5개를 추출해 오늘의 색과 비교합니다. 판정 실패 시에도 200 OK와 대표색 5개를 반환하며 사진은 저장하지 않습니다.")
+    @Operation(summary = "카메라 사진 색상 인증 Mock (C102~C104)", description = "JPEG/PNG 파일을 검증한 뒤 mockSuccess에 따라 고정된 판정 예시를 반환합니다. 실제 S3 저장·Rekognition 분석·DB 인증 처리는 아직 수행하지 않습니다. 파일당 최대 10MiB, 최대 2천만 픽셀이며 multipart 전체 요청도 10MiB 제한을 받습니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "색상 분석 완료 (isVerified 값으로 성공/실패 분기)", content = @Content(mediaType = "application/json", examples = {
                     @ExampleObject(name = "인증 성공", value = """
@@ -100,7 +100,7 @@ public class MissionController {
     @PostMapping(value = "/today/verify", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<MissionVerifyResponse> verifyTodayMission(
             @AuthenticationPrincipal Jwt jwt,
-            @Parameter(description = "인증할 이미지 파일 (최대 10MB)", required = true) @RequestPart("image") MultipartFile image,
+            @Parameter(description = "실제 JPEG/PNG 파일 (최대 10MiB·2천만 픽셀). MIME과 실제 형식이 일치해야 함", required = true) @RequestPart("image") MultipartFile image,
             @Parameter(description = "Mock 테스트용 스위치 (true: 성공 응답, false: 실패 응답)") @RequestParam(name = "mockSuccess", defaultValue = "true") boolean mockSuccess) {
         return ApiResponse.onSuccess(missionService.verifyTodayPhoto(extractUserId(jwt), image, mockSuccess));
     }
