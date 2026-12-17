@@ -11,10 +11,14 @@
 Java JDK를 설치한 뒤 저장소 최상위 폴더에서 실행합니다.
 
 ```powershell
+$env:JWT_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+$env:KAKAO_APP_ID = '카카오 Developers의 숫자 앱 ID'
 .\mvnw.cmd spring-boot:run
 ```
 
-macOS와 Linux에서는 `./mvnw spring-boot:run`을 사용합니다.
+macOS와 Linux에서는 `export JWT_SECRET="$(openssl rand -hex 32)"`, `export KAKAO_APP_ID=숫자앱ID` 설정 후 `./mvnw spring-boot:run`을 사용합니다. 카카오 연동 없이 서버만 확인할 때는 `KAKAO_APP_ID` 설정을 생략하세요.
+
+`JWT_SECRET`은 32바이트 이상이어야 하며, EC2에서는 재시작해도 같은 값을 사용해야 합니다. `.env.example`은 참고용으로 자동으로 로드되지 않습니다. [로그인 API 및 환경변수 안내](docs/auth-api.md)를 확인하세요.
 
 | 확인 항목 | 로컬 주소 |
 | --- | --- |
@@ -40,6 +44,8 @@ com.muldeum.backend
 
 ## 프로젝트 문서
 
+- [자체 회원가입·로그인 및 마이페이지 API 명세](docs/local-auth-api.md)
+- [카카오 로그인 API 및 실행 환경변수](docs/auth-api.md)
 - [기능 명세서](https://app.notion.com/p/c11c3afd86d782d48c72014b8c4d3d03)
 - [ERDCloud 데이터베이스 설계](https://www.erdcloud.com/d/WkvWM8oRPzqJAbeJJ)
 - [프론트엔드 저장소](https://github.com/UMC11th-hackathon-team-C/Frontend)
