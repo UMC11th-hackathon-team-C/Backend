@@ -1,0 +1,166 @@
+package com.muldeum.backend.auth;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.muldeum.backend.user.entity.LoginType;
+import com.muldeum.backend.user.entity.User;
+import com.muldeum.backend.user.repository.UserRepository;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = {
+        "auth.jwt.secret=local-auth-test-secret-at-least-32-bytes-long",
+        "spring.datasource.url=jdbc:h2:mem:local-auth-test;MODE=MySQL;DATABASE_TO_LOWER=TRUE",
+        "spring.jpa.hibernate.ddl-auto=create-drop"
+})
+@AutoConfigureMockMvc
+class LocalAuthIntegrationTest {
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper mapper;
+    @Autowired UserRepository users;
+    @Autowired PasswordEncoder passwords;
+
+    @BeforeEach
+    void clear() {
+        users.deleteAll();
+    }
+
+    private String body(String id, String password, String nickname) throws Exception {
+        return mapper.writeValueAsString(Map.of("loginId", id, "password", password, "nickname", nickname));
+    }
+
+    private JsonNode signup(String id, String nickname) throws Exception {
+        String response = mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                        .content(body(id, "Example1234!", nickname)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.result.needsNickname").value(false))
+                .andReturn().getResponse().getContentAsString();
+        return mapper.readTree(response).path("result");
+    }
+
+    @Test
+    void signupIssuesUsableTokenAndHashesPassword() throws Exception {
+        String token = signup("Ginger", "진저").path("accessToken").asText();
+        mvc.perform(get("/api/users/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.nickname").value("진저"))
+                .andExpect(jsonPath("$.result.needsNickname").value(false))
+                .andExpect(jsonPath("$.result.password").doesNotExist());
+        User user = users.findByLoginId("ginger").orElseThrow();
+        assertThat(user.getLoginType()).isEqualTo(LoginType.LOCAL);
+        assertThat(user.getKakaoId()).isNull();
+        assertThat(user.getPassword()).isNotEqualTo("Example1234!");
+        assertThat(passwords.matches("Example1234!", user.getPassword())).isTrue();
+        assertThat(users.count()).isEqualTo(1);
+    }
+
+    @Test
+    void loginIsCaseInsensitiveForIdButNotPassword() throws Exception {
+        signup("ginger", "진저");
+        String response = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginId\":\"GINGER\",\"password\":\"Example1234!\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String token = mapper.readTree(response).path("result").path("accessToken").asText();
+        mvc.perform(get("/api/users/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.userId").value(users.findByLoginId("ginger").orElseThrow().getId()));
+        for (String request : List.of(
+                "{\"loginId\":\"ginger\",\"password\":\"example1234!\"}",
+                "{\"loginId\":\"unknown\",\"password\":\"Example1234!\"}")) {
+            mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(request))
+                    .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("LOCAL401"))
+                    .andExpect(jsonPath("$.message").value("아이디 또는 비밀번호가 맞지 않아요"));
+        }
+    }
+
+    @Test
+    void publicAvailabilityAndDuplicateChecks() throws Exception {
+        mvc.perform(get("/api/auth/check-login-id").param("loginId", "Ginger"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.available").value(true));
+        signup("ginger", "진저");
+        mvc.perform(get("/api/auth/check-login-id").param("loginId", "GINGER"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.available").value(false));
+        mvc.perform(get("/api/users/check-nickname").param("nickname", "진저"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.available").value(false));
+        mvc.perform(get("/api/users/check-nickname").param("nickname", "환이"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.available").value(true));
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content(body("GINGER", "Example1234!", "다른이름")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("AUTH409"));
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content(body("hwan", "Example1234!", "진저")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("USER409"));
+        assertThat(users.count()).isEqualTo(1);
+    }
+
+    @Test
+    void validatesQueriesJsonAndSignupBoundaries() throws Exception {
+        for (String path : List.of("/api/auth/check-login-id", "/api/users/check-nickname")) {
+            mvc.perform(get(path)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
+        }
+        mvc.perform(get("/api/auth/check-login-id").param("loginId", "a@b.com"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/users/check-nickname").param("nickname", " 앞공백"))
+                .andExpect(status().isBadRequest());
+        for (String invalid : List.of(body("abc", "Example1234!", "진저"),
+                body("a".repeat(51), "Example1234!", "진저"), body("ginger", "12345678", "진저"),
+                body("ginger", "abcdefgh", "진저"), body("ginger", "한글Ab12345", "진저"),
+                body("ginger", "Ab1     ", "진저"), body("ginger", "Ab1" + "x".repeat(62), "진저"),
+                body("ginger", "Ab123456", "진"), "{}", "{")) {
+            mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content(invalid))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
+        }
+        assertThat(users.count()).isZero();
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                        .content(body("a".repeat(50), "Ab1" + "x".repeat(61), "열글자닉네임테스트요")))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                        .content(body("abcd", "Ab123456", "최소")))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void nicknameIsSharedWithKakaoAccounts() throws Exception {
+        User kakao = User.kakao("12345");
+        kakao.setInitialNickname("카카오");
+        users.saveAndFlush(kakao);
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                        .content(body("localuser", "Example1234!", "카카오")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("USER409"));
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginId\":\"12345\",\"password\":\"Example1234!\"}"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("LOCAL401"));
+    }
+
+    @Test
+    void concurrentSignupReturnsOneCreatedAndOneConflict() throws Exception {
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            Callable<Integer> request = () -> mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                    .content(body("ginger", "Example1234!", "진저"))).andReturn().getResponse().getStatus();
+            var responses = executor.invokeAll(List.of(request, request));
+            assertThat(List.of(responses.get(0).get(), responses.get(1).get())).containsExactlyInAnyOrder(201, 409);
+            assertThat(users.count()).isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void swaggerDescribesPublicLocalEndpointsAndErrorExamples() throws Exception {
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/auth/signup'].post.responses['201']").exists())
+                .andExpect(jsonPath("$.paths['/api/auth/signup'].post.responses['409'].content['application/json'].examples.LOGIN_ID_CONFLICT.value.code").value("AUTH409"))
+                .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['401'].content['application/json'].examples.INVALID_LOCAL_CREDENTIALS.value.code").value("LOCAL401"))
+                .andExpect(jsonPath("$.paths['/api/auth/check-login-id'].get.parameters[0].name").value("loginId"));
+    }
+}

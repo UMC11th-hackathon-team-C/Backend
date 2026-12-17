@@ -28,6 +28,11 @@ public class UserService {
         return response(find(id));
     }
 
+    @Transactional(readOnly = true)
+    public boolean nicknameAvailable(String nickname) {
+        return !users.existsByNickname(nickname);
+    }
+
     @Transactional
     public ProfileResponse setNickname(Long id, String nickname) {
         User user = users.findForNicknameUpdate(id)
