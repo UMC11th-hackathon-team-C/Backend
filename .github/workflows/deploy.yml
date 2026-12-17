@@ -1,0 +1,64 @@
+name: Deploy to EC2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ec2-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      EC2_USER: ${{ secrets.EC2_USER }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Build executable JAR
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp clean verify
+          mkdir -p bundle
+          cp target/backend-0.1.0-SNAPSHOT.jar bundle/app.jar
+          cp scripts/deploy.sh bundle/deploy.sh
+          cd bundle
+          sha256sum app.jar > app.jar.sha256
+
+      - name: Prepare SSH
+        env:
+          SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          test -n "$EC2_HOST" && test "$EC2_USER" = ubuntu
+          test -n "$SSH_KEY" && test -n "$KNOWN_HOSTS"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+
+      - name: Upload and deploy
+        run: |
+          destination="$EC2_USER@$EC2_HOST"
+          remote_dir="/home/ubuntu/deploy/$GITHUB_SHA"
+          ssh_args=(-i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+          ssh "${ssh_args[@]}" "$destination" "mkdir -p '$remote_dir'"
+          scp "${ssh_args[@]}" bundle/* "$destination:$remote_dir/"
+          ssh "${ssh_args[@]}" "$destination" "bash '$remote_dir/deploy.sh'"
+
+      - name: Remove runner SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
