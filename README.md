@@ -3,6 +3,13 @@
 
 오늘의 색을 일상에서 찾아 사진으로 인증하고, 도감에 모은 색을 조합해 내일의 색을 만드는 모바일 앱 **물듦**의 백엔드 저장소입니다.
 
+## 팀원 소개
+
+| 이름 | 담당 기능 |
+| --- | --- |
+| 진저 | SSO·자체 로그인/회원가입, 마이페이지, 클라우드 인프라(AWS) |
+| 환 | 카메라·색상 API(핵심 기능) |
+
 ## 기술 스택
 
 - **Language & Framework**: Java 17, Spring Boot 3.5, Maven
@@ -18,7 +25,7 @@ Java 17 이상 JDK를 설치한 뒤 저장소 최상위 폴더에서 실행합�
 
 ```powershell
 $env:JWT_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
-$env:KAKAO_APP_ID = '카카오 Developers의 숫자 앱 ID'
+$env:KAKAO_APP_ID = '1698090' # 물듦의 숫자 앱 ID. 다른 앱을 사용하면 실제 숫자로 변경
 .\mvnw.cmd spring-boot:run
 ```
 
@@ -26,7 +33,7 @@ $env:KAKAO_APP_ID = '카카오 Developers의 숫자 앱 ID'
 
 ```bash
 export JWT_SECRET="$(openssl rand -hex 32)"
-export KAKAO_APP_ID=숫자앱ID
+export KAKAO_APP_ID=1698090 # 물듦의 숫자 앱 ID. 다른 앱을 사용하면 실제 숫자로 변경
 ./mvnw spring-boot:run
 ```
 
@@ -44,13 +51,15 @@ export KAKAO_APP_ID=숫자앱ID
 
 ## 실행 프로필 및 AWS 연동
 
-| 프로필           | 데이터베이스    | AWS (S3 / Rekognition)            | 용도                    |
-| ---------------- | --------------- | --------------------------------- | ----------------------- |
-| `local` (기본) | H2 인메모리     | Mock 구현체                       | 로컬 개발 및 API 테스트 |
-| `mysql` (운영) | AWS RDS (MySQL) | EC2 IAM Role 자동 인증(적용 예정) | EC2 운영 서버 배포      |
+| 프로필 | 데이터베이스 | 미션·컬렉션·컬러 도감 | 용도 |
+| --- | --- | --- | --- |
+| `local` (기본) | H2 인메모리 | 현재 Mock 응답 | 로컬 개발 및 API 테스트 |
+| `mysql` | MySQL(EC2에서는 RDS) | 현재 Mock 응답 | MySQL 연결 개발 및 EC2 배포 |
 
+- `local`·`mysql`은 데이터베이스 설정을 구분합니다. 프로필을 `mysql`로 바꾸어도 카메라·컬러 API가 실제 AWS 처리로 전환되지는 않습니다.
 - 현재 `main`에는 회원가입·로그인·프로필 API가 실제 DB와 연동되어 있으며, 미션·컬렉션·컬러 도감 API는 Swagger 명세 및 Mock 응답 기준으로 배포되어 있습니다.
-- 운영 환경(리전 `us-east-1`)의 S3 및 Rekognition 권한은 EC2 IAM Role로 위임받으며, 코드나 환경변수 파일에 AWS Access Key / Secret Key를 작성하지 않습니다.
+- 실제 S3 저장·삭제, Rekognition 분석 및 미션·도감 DB 반영은 후속 구현입니다. EC2에서 CLI로 확인한 AWS 권한과 앱 코드의 실제 AWS 연동 완료는 구분합니다.
+- AWS 연동 구현 시 EC2에서는 리전 `us-east-1`과 기존 EC2 IAM Role을 SDK 기본 인증으로 사용합니다. 코드나 환경변수 파일에 EC2 역할의 AWS Access Key / Secret Key를 복사하지 않습니다. 로컬 PC의 실제 AWS 호출에는 별도로 승인된 개발자 인증이 필요합니다.
 
 ## 패키지 구조
 
@@ -64,7 +73,7 @@ com.muldeum.backend
 ├── global      # 공통 응답, 예외 처리, Security/Swagger/JPA 설정
 ├── health      # 헬스 체크
 ├── mission     # 오늘의 색, 사진 인증, 컬렉션 조회/삭제
-└── user        # 회원 프로필, 닉네임 중복 확인/수정
+└── user        # 회원 프로필, 닉네임 중복 확인/최초 설정
 ```
 
 ## 프로젝트 문서
