@@ -44,6 +44,8 @@ com.muldeum.backend
 
 ## 프로젝트 문서
 
+- [자체 회원가입·로그인 및 마이페이지 API 명세](docs/local-auth-api.md)
+- [카카오 로그인 API 및 실행 환경변수](docs/auth-api.md)
 - [기능 명세서](https://app.notion.com/p/c11c3afd86d782d48c72014b8c4d3d03)
 - [ERDCloud 데이터베이스 설계](https://www.erdcloud.com/d/WkvWM8oRPzqJAbeJJ)
 - [프론트엔드 저장소](https://github.com/UMC11th-hackathon-team-C/Frontend)
