@@ -33,7 +33,7 @@ public class CollectionController {
         this.missionService = missionService;
     }
 
-    @Operation(summary = "컬렉션 월간 달력 조회 (D101·D103)", description = "선택한 연·월의 인증 기록과 사진 존재 여부를 날짜별로 조회합니다.")
+    @Operation(summary = "컬렉션 월간 달력 조회 (D101·D103)", description = "선택한 연·월의 인증 완료 기록과 사진 존재 여부를 날짜별로 조회합니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "월간 컬렉션 조회 성공", content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
                     {
@@ -47,18 +47,22 @@ public class CollectionController {
                           {
                             "missionId": 95,
                             "date": "2026-12-11",
-                            "colorName": "레드",
+                            "colorName": "빨강",
                             "hexCode": "#FFA8A0",
                             "hasPhoto": true,
-                            "isToday": false
+                            "isToday": false,
+                            "isVerified": true,
+                            "sourceType": "RANDOM"
                           },
                           {
                             "missionId": 99,
                             "date": "2026-12-15",
-                            "colorName": "라벤더 퍼플",
+                            "colorName": "남색",
                             "hexCode": "#B8A1E3",
-                            "hasPhoto": true,
-                            "isToday": false
+                            "hasPhoto": false,
+                            "isToday": false,
+                            "isVerified": true,
+                            "sourceType": "MIXED"
                           }
                         ]
                       }
@@ -75,7 +79,7 @@ public class CollectionController {
         return ApiResponse.onSuccess(missionService.getMonthlyCollection(extractUserId(jwt), year, month));
     }
 
-    @Operation(summary = "컬렉션 날짜별 인증 사진 팝업 조회 (D102)", description = "달력에서 인증한 날을 클릭했을 때 색상 정보와 그날 인증한 사진 URL을 조회합니다.")
+    @Operation(summary = "컬렉션 날짜별 인증 사진 팝업 조회 (D102)", description = "달력에서 인증한 날을 클릭했을 때 색상 정보와 그날 인증한 사진 URL(60분 유효 Presigned URL)을 조회합니다. 사진이 삭제된 날은 photoUrl이 null로 반환됩니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "인증 사진 상세 조회 성공", content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
                     {
@@ -86,9 +90,12 @@ public class CollectionController {
                         "missionId": 99,
                         "date": "2026-12-15",
                         "dayOfWeek": "화",
-                        "colorName": "라벤더 퍼플",
+                        "colorName": "남색",
                         "hexCode": "#B8A1E3",
-                        "photoUrl": "https://muldeum-bucket.s3.ap-southeast-2.amazonaws.com/missions/1/99.jpg"
+                        "photoUrl": "https://gccloud-3rd-11-344381301770-us-east-1-an.s3.us-east-1.amazonaws.com/missions/1/99.jpg?X-Amz-Signature=...",
+                        "hasPhoto": true,
+                        "sourceType": "MIXED",
+                        "userColorId": 6
                       }
                     }
                     """))),
@@ -102,7 +109,7 @@ public class CollectionController {
         return ApiResponse.onSuccess(missionService.getCollectionDetail(extractUserId(jwt), missionId));
     }
 
-    @Operation(summary = "컬렉션 인증 사진 삭제 (D102)", description = "선택한 날짜의 인증 사진만 삭제합니다. 그날의 색상 인증 완료 상태와 도감 기록은 그대로 유지됩니다.")
+    @Operation(summary = "컬렉션 인증 사진 삭제 (D102)", description = "선택한 날짜의 인증 사진만 S3에서 삭제합니다. 그날의 색상 인증 완료 상태와 도감 기록은 그대로 유지되며 당일 재업로드는 차단됩니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "인증 사진 삭제 성공", content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
                     {
@@ -116,7 +123,7 @@ public class CollectionController {
                     }
                     """))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "COMMON401 인증 필요"),
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "COMMON404 삭제할 사진 기록 없음")
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "COLLECTION404 삭제할 사진 없음 또는 COMMON404 기록 없음")
     })
     @DeleteMapping("/{missionId}/photo")
     public ApiResponse<PhotoDeleteResponse> deleteCollectionPhoto(

@@ -15,7 +15,13 @@ public enum ErrorCode {
     KAKAO_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AUTH503", "카카오 로그인에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."),
     NICKNAME_REQUIRED(HttpStatus.FORBIDDEN, "USER403", "닉네임 설정을 완료해 주세요."),
     NICKNAME_CONFLICT(HttpStatus.CONFLICT, "USER409", "이미 사용 중이에요"),
-    NICKNAME_ALREADY_SET(HttpStatus.CONFLICT, "USER410", "닉네임 설정이 이미 완료됐습니다.");
+    NICKNAME_ALREADY_SET(HttpStatus.CONFLICT, "USER410", "닉네임 설정이 이미 완료됐습니다."),
+    MISSION_ALREADY_VERIFIED(HttpStatus.CONFLICT, "MISSION409", "오늘의 색상 인증을 이미 완료했습니다."),
+    PHOTO_NOT_FOUND(HttpStatus.NOT_FOUND, "COLLECTION404", "삭제할 인증 사진이 없습니다."),
+    COLOR_NOT_OWNED(HttpStatus.BAD_REQUEST, "COLOR400", "보유하지 않은 색상은 조합할 수 없습니다."),
+    MIX_CHANCE_EXHAUSTED(HttpStatus.BAD_REQUEST, "COLOR401", "사용 가능한 색 조합 기회가 없습니다."),
+    MIX_DAILY_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "COLOR409", "색 조합은 하루에 한 번만 가능합니다."),
+    EXTERNAL_AWS_ERROR(HttpStatus.SERVICE_UNAVAILABLE, "AWS503", "이미지 분석 또는 저장소 연동 중 오류가 발생했습니다.");
 
     private final HttpStatus httpStatus;
     private final String code;

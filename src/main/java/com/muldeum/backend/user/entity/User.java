@@ -71,6 +71,12 @@ public class User extends BaseTimeEntity {
         this.nickname = nickname;
     }
 
+    // 색 조합 기회 1회 사용 및 마지막 조합 날짜 기록
+    public void useMixChance(LocalDate today) {
+        this.mixCountUsed += 1;
+        this.lastMixedDate = today;
+    }
+
     public Long getId() {
         return id;
     }

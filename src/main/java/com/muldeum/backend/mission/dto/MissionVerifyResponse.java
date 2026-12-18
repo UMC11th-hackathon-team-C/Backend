@@ -9,7 +9,8 @@ public record MissionVerifyResponse(
         List<String> representativeColors,
         Integer matchedIndex,
         double similarityScore,
-        String photoUrl) {
+        String photoUrl,
+        Long userColorId) {
     public record TargetColor(
             String name,
             String hexCode) {

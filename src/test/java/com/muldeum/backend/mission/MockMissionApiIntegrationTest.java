@@ -1,10 +1,20 @@
 package com.muldeum.backend.mission;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.muldeum.backend.auth.service.TokenService;
+import com.muldeum.backend.color.entity.Color;
+import com.muldeum.backend.color.entity.UserColor;
+import com.muldeum.backend.color.repository.ColorRepository;
+import com.muldeum.backend.color.repository.UserColorRepository;
+import com.muldeum.backend.mission.repository.DailyMissionRepository;
 import com.muldeum.backend.user.entity.User;
 import com.muldeum.backend.user.repository.UserRepository;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.List;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,60 +25,190 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {
         "auth.jwt.secret=mock-api-test-secret-at-least-32-bytes-long",
-        "spring.datasource.url=jdbc:h2:mem:mock-api-test;MODE=MySQL;DATABASE_TO_LOWER=TRUE",
-        "spring.jpa.hibernate.ddl-auto=create-drop"
+        "spring.datasource.url=jdbc:h2:mem:real-mission-api-test;MODE=MySQL;DATABASE_TO_LOWER=TRUE",
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "app.aws.enabled=false"
 })
 @AutoConfigureMockMvc
 class MockMissionApiIntegrationTest {
     @Autowired MockMvc mvc;
+    @Autowired ObjectMapper mapper;
     @Autowired UserRepository users;
+    @Autowired ColorRepository colors;
+    @Autowired UserColorRepository userColors;
+    @Autowired DailyMissionRepository dailyMissions;
     @Autowired TokenService tokens;
+    @Autowired Clock clock;
+
+    private User testUser;
     private String authorization;
 
     @BeforeEach
     void setup() {
+        dailyMissions.deleteAll();
+        userColors.deleteAll();
         users.deleteAll();
-        User user = User.kakao("mock-review-user");
+
+        User user = User.kakao("real-api-test-user");
         user.setInitialNickname("검증회원");
-        authorization = "Bearer " + tokens.issue(users.saveAndFlush(user)).accessToken();
+        testUser = users.saveAndFlush(user);
+        authorization = "Bearer " + tokens.issue(testUser).accessToken();
     }
 
-    private byte[] image(String format) throws Exception {
+    private byte[] solidColorImage(String format, String hexCode) throws Exception {
+        int rgb = Integer.parseInt(hexCode.substring(1), 16);
+        BufferedImage img = new BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setColor(new java.awt.Color(rgb));
+        g.fillRect(0, 0, 16, 16);
+        g.dispose();
         var bytes = new ByteArrayOutputStream();
-        ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), format, bytes);
+        ImageIO.write(img, format, bytes);
         return bytes.toByteArray();
     }
 
     @Test
-    void normalMockEndpointsWorkWithActualJwt() throws Exception {
-        for (String path : List.of("/api/missions/today", "/api/collections/monthly?year=2026&month=12",
-                "/api/collections/99", "/api/colors", "/api/colors/6")) {
-            mvc.perform(get(path).header("Authorization", authorization))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.code").value("COMMON200"));
-        }
-        mvc.perform(delete("/api/collections/99/photo").header("Authorization", authorization))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.result.deleted").value(true));
-        mvc.perform(post("/api/colors/mix").header("Authorization", authorization)
-                        .contentType("application/json").content("{\"firstColorId\":1,\"secondColorId\":5}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.result.canMixToday").value(false));
+    void seedsTwelveDefaultColorsAndVerifiesFullMissionAndCollectionFlow() throws Exception {
+        assertThat(colors.findAllByDefaultPaletteTrueOrderByIdAsc()).hasSize(12);
+
+        // 1) 오늘의 색 조회
+        String todayJson = mvc.perform(get("/api/missions/today").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("COMMON200"))
+                .andExpect(jsonPath("$.result.isVerified").value(false))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode todayResult = mapper.readTree(todayJson).path("result");
+        long missionId = todayResult.path("missionId").asLong();
+        String targetHex = todayResult.path("hexCode").asText();
+
+        // 2) 불일치 색 업로드 -> 실패(isVerified=false, photoUrl=null)
+        String wrongHex = "#FFA8A0".equalsIgnoreCase(targetHex) ? "#1E3A8A" : "#D32F2F";
+        var failFile = new MockMultipartFile("image", "wrong.png", "image/png", solidColorImage("png", wrongHex));
+        mvc.perform(multipart("/api/missions/today/verify").file(failFile).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.isVerified").value(false))
+                .andExpect(jsonPath("$.result.photoUrl").isEmpty());
+
+        // 3) 일치 색 업로드 -> 성공(isVerified=true, 도감 등록, 프로필 카운트 증가)
+        var okFile = new MockMultipartFile("image", "ok.png", "image/png", solidColorImage("png", targetHex));
+        mvc.perform(multipart("/api/missions/today/verify").file(okFile).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.isVerified").value(true))
+                .andExpect(jsonPath("$.result.matchedIndex").value(1))
+                .andExpect(jsonPath("$.result.photoUrl").isNotEmpty())
+                .andExpect(jsonPath("$.result.userColorId").isNumber());
+
+        mvc.perform(get("/api/users/me").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.verifiedDayCount").value(1))
+                .andExpect(jsonPath("$.result.colorCount").value(1));
+
+        // 4) 당일 재인증 시도 -> 409 MISSION409 차단
+        mvc.perform(multipart("/api/missions/today/verify").file(okFile).header("Authorization", authorization))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MISSION409"));
+
+        // 5) 월간 컬렉션 조회 -> 사진 삭제 -> 상세 재조회(200 OK, photoUrl=null) -> 재인증 여전히 409
+        LocalDate today = LocalDate.now(clock);
+        mvc.perform(get("/api/collections/monthly")
+                        .param("year", String.valueOf(today.getYear()))
+                        .param("month", String.valueOf(today.getMonthValue()))
+                        .header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.days[0].missionId").value(missionId))
+                .andExpect(jsonPath("$.result.days[0].hasPhoto").value(true))
+                .andExpect(jsonPath("$.result.days[0].isVerified").value(true));
+
+        mvc.perform(delete("/api/collections/" + missionId + "/photo").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.deleted").value(true));
+
+        mvc.perform(get("/api/collections/" + missionId).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.hasPhoto").value(false))
+                .andExpect(jsonPath("$.result.photoUrl").isEmpty());
+
+        mvc.perform(delete("/api/collections/" + missionId + "/photo").header("Authorization", authorization))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("COLLECTION404"));
+
+        mvc.perform(multipart("/api/missions/today/verify").file(okFile).header("Authorization", authorization))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MISSION409"));
     }
 
     @Test
-    void validPngAndJpegSupportMockSuccessAndFailure() throws Exception {
-        for (String format : List.of("png", "jpeg")) {
-            var file = new MockMultipartFile("image", "photo." + format, "image/" + format, image(format));
-            mvc.perform(multipart("/api/missions/today/verify").file(file).header("Authorization", authorization))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.result.isVerified").value(true));
-            mvc.perform(multipart("/api/missions/today/verify").file(file).param("mockSuccess", "false")
-                            .header("Authorization", authorization))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.result.isVerified").value(false))
-                    .andExpect(jsonPath("$.result.photoUrl").isEmpty());
+    void colorMixConsumesChanceAndReservesTomorrowOnlyWhenSaved() throws Exception {
+        List<Color> palette = colors.findAllByDefaultPaletteTrueOrderByIdAsc();
+        // 7개 색 보유 세팅 (조합 기회 1회 부여)
+        for (int i = 0; i < 7; i++) {
+            userColors.save(UserColor.verified(testUser, palette.get(i), "missions/1/" + i + ".jpg"));
         }
+        Color red = palette.stream().filter(c -> c.getName().equals("빨강")).findFirst().orElseThrow();
+        Color blue = palette.stream().filter(c -> c.getName().equals("파랑")).findFirst().orElseThrow();
+
+        // 미리보기: 빨강 + 파랑 = 보라 (기회 차감 없음)
+        mvc.perform(get("/api/colors/mix/preview")
+                        .param("firstColorId", String.valueOf(red.getId()))
+                        .param("secondColorId", String.valueOf(blue.getId()))
+                        .header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.name").value("보라"));
+
+        mvc.perform(get("/api/colors").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.collectedCount").value(7))
+                .andExpect(jsonPath("$.result.availableMixCount").value(1))
+                .andExpect(jsonPath("$.result.canMixToday").value(true));
+
+        // 저장하지 않기(saveToCollection=false) -> 기회만 차감되고 내일 예약·도감 등록 없음
+        mvc.perform(post("/api/colors/mix").header("Authorization", authorization)
+                        .contentType("application/json")
+                        .content("{\"firstColorId\":" + red.getId()
+                                + ",\"secondColorId\":" + blue.getId()
+                                + ",\"saveToCollection\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.newColor.name").value("보라"))
+                .andExpect(jsonPath("$.result.userColorId").isEmpty())
+                .andExpect(jsonPath("$.result.reservedDate").isEmpty())
+                .andExpect(jsonPath("$.result.availableMixCount").value(0))
+                .andExpect(jsonPath("$.result.canMixToday").value(false));
+
+        // 같은 날 2회차 조합 시도 -> 기회 부족(COLOR401)
+        mvc.perform(post("/api/colors/mix").header("Authorization", authorization)
+                        .contentType("application/json")
+                        .content("{\"firstColorId\":" + red.getId() + ",\"secondColorId\":" + blue.getId() + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COLOR401"));
+    }
+
+    @Test
+    void colorMixWithSaveRegistersColorAndReservesTomorrow() throws Exception {
+        List<Color> palette = colors.findAllByDefaultPaletteTrueOrderByIdAsc();
+        for (int i = 0; i < 7; i++) {
+            userColors.save(UserColor.verified(testUser, palette.get(i), "missions/1/" + i + ".jpg"));
+        }
+        Color red = palette.stream().filter(c -> c.getName().equals("빨강")).findFirst().orElseThrow();
+        Color blue = palette.stream().filter(c -> c.getName().equals("파랑")).findFirst().orElseThrow();
+
+        // saveToCollection 생략 시 기본 true -> 도감 등록 + 내일의 색 예약
+        mvc.perform(post("/api/colors/mix").header("Authorization", authorization)
+                        .contentType("application/json")
+                        .content("{\"firstColorId\":" + red.getId() + ",\"secondColorId\":" + blue.getId() + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.newColor.name").value("보라"))
+                .andExpect(jsonPath("$.result.userColorId").isNumber())
+                .andExpect(jsonPath("$.result.reservedDate").value(LocalDate.now(clock).plusDays(1).toString()));
+
+        mvc.perform(get("/api/missions/today").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.tomorrowColor.name").value("보라"));
     }
 
     @Test
@@ -80,7 +220,7 @@ class MockMissionApiIntegrationTest {
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
         }
         mvc.perform(multipart("/api/missions/today/verify")
-                        .file(new MockMultipartFile("other", "photo.png", "image/png", image("png")))
+                        .file(new MockMultipartFile("other", "photo.png", "image/png", solidColorImage("png", "#FFA8A0")))
                         .header("Authorization", authorization))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
     }
@@ -103,7 +243,7 @@ class MockMissionApiIntegrationTest {
         for (var file : List.of(new MockMultipartFile("image", "empty.png", "image/png", new byte[0]),
                 new MockMultipartFile("image", "bad.txt", "text/plain", "not an image".getBytes()),
                 new MockMultipartFile("image", "fake.png", "image/png", "not an image".getBytes()),
-                new MockMultipartFile("image", "wrong.jpg", "image/jpeg", image("png")),
+                new MockMultipartFile("image", "wrong.jpg", "image/jpeg", solidColorImage("png", "#FFA8A0")),
                 new MockMultipartFile("image", "broken.png", "image/png", new byte[]{(byte) 137, 80, 78, 71}))) {
             mvc.perform(multipart("/api/missions/today/verify").file(file).header("Authorization", authorization))
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
@@ -112,17 +252,13 @@ class MockMissionApiIntegrationTest {
 
     @Test
     void rejectsOversizedImageWith413() throws Exception {
-        var file = new MockMultipartFile("image", "large.png", "image/png", new byte[10 * 1024 * 1024 + 1]);
+        var file = new MockMultipartFile("image", "large.png", "image/png", new byte[5 * 1024 * 1024 + 1]);
         mvc.perform(multipart("/api/missions/today/verify").file(file).header("Authorization", authorization))
                 .andExpect(status().isPayloadTooLarge()).andExpect(jsonPath("$.code").value("COMMON413"));
     }
 
     @Test
-    void invalidMockFlagAndMixRequestReturn400() throws Exception {
-        mvc.perform(multipart("/api/missions/today/verify")
-                        .file(new MockMultipartFile("image", "valid.png", "image/png", image("png")))
-                        .param("mockSuccess", "oops").header("Authorization", authorization))
-                .andExpect(status().isBadRequest());
+    void invalidMixRequestReturns400() throws Exception {
         for (String json : List.of("{", "{}", "{\"firstColorId\":1,\"secondColorId\":1}")) {
             mvc.perform(post("/api/colors/mix").contentType("application/json").content(json)
                             .header("Authorization", authorization))
@@ -139,7 +275,8 @@ class MockMissionApiIntegrationTest {
         mvc.perform(get("/health")).andExpect(status().isOk());
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/api/missions/today/verify'].post.summary").value("카메라 사진 색상 인증 Mock (C102~C104)"))
+                .andExpect(jsonPath("$.paths['/api/missions/today/verify'].post.summary").value("카메라 사진 색상 인증 (C102~C104)"))
+                .andExpect(jsonPath("$.paths['/api/missions/today/verify'].post.responses['409']").exists())
                 .andExpect(jsonPath("$.paths['/api/missions/today/verify'].post.responses['413']").exists());
     }
 }
