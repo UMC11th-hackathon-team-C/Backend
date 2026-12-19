@@ -106,7 +106,17 @@ public class MissionTxService {
         return new CollectionDetailSnapshot(mission, userColorId);
     }
 
-    // DB에서 photo_url만 비우고(is_verified=true 유지) 도감 대표 사진이 해당 사진이었으면 최신 남은 사진으로 대체
+    @Transactional(readOnly = true)
+    public String findPhotoKeyForDeletion(Long userId, Long missionId) {
+        DailyMission mission = dailyMissionRepository.findByIdAndUserIdWithColor(missionId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (!mission.isVerified() || mission.getPhotoUrl() == null) {
+            throw new BusinessException(ErrorCode.PHOTO_NOT_FOUND);
+        }
+        return mission.getPhotoUrl();
+    }
+
+    // S3 삭제 성공 후 DB의 photo_url을 비우고 도감 대표 사진을 최신 남은 사진으로 대체합니다.
     @Transactional
     public String clearPhotoAndReplaceRepresentative(Long userId, Long missionId) {
         DailyMission mission = dailyMissionRepository.findByIdAndUserIdForUpdate(missionId, userId)

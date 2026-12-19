@@ -197,9 +197,11 @@ public class MissionService {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
 
-        String oldPhotoKey = missionTxService.clearPhotoAndReplaceRepresentative(userId, missionId);
-        // DB 커밋 후 트랜잭션 밖에서 S3 객체 삭제 (일시적 S3 오류가 이미 커밋된 DB 응답을 깨지 않도록 로깅 처리)
-        safeDeletePhoto(oldPhotoKey);
+        String oldPhotoKey = missionTxService.findPhotoKeyForDeletion(userId, missionId);
+        // S3 실패는 503으로 전파하고 DB 경로를 보존합니다. 외부 호출 중에는 DB 트랜잭션을 열지 않습니다.
+        photoStorage.deletePhoto(oldPhotoKey);
+        // S3 삭제 확인 후에만 DB를 정리합니다. DB 실패 시에도 경로가 남아 동일 삭제를 재시도할 수 있습니다.
+        missionTxService.clearPhotoAndReplaceRepresentative(userId, missionId);
         return new PhotoDeleteResponse(missionId, true);
     }
 

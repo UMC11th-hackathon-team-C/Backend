@@ -109,7 +109,7 @@ public class CollectionController {
         return ApiResponse.onSuccess(missionService.getCollectionDetail(extractUserId(jwt), missionId));
     }
 
-    @Operation(summary = "컬렉션 인증 사진 삭제 (D102)", description = "선택한 날짜의 인증 사진만 S3에서 삭제합니다. 그날의 색상 인증 완료 상태와 도감 기록은 그대로 유지되며 당일 재업로드는 차단됩니다.")
+    @Operation(summary = "컬렉션 인증 사진 삭제 (D102)", description = "S3 삭제 성공 후 DB의 사진 경로를 정리합니다. S3 실패 시 503으로 응답하며 경로를 유지해 같은 미션 ID로 재시도할 수 있습니다. 인증 완료 상태와 도감 기록은 유지되고 당일 재업로드는 차단됩니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "인증 사진 삭제 성공", content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
                     {
@@ -123,7 +123,8 @@ public class CollectionController {
                     }
                     """))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "COMMON401 인증 필요"),
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "COLLECTION404 삭제할 사진 없음 또는 COMMON404 기록 없음")
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "COLLECTION404 삭제할 사진 없음 또는 COMMON404 기록 없음"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "503", description = "AWS503 S3 삭제 실패. 사진 경로를 유지하므로 같은 ID로 재시도 가능")
     })
     @DeleteMapping("/{missionId}/photo")
     public ApiResponse<PhotoDeleteResponse> deleteCollectionPhoto(
