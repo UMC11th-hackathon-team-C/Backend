@@ -13,6 +13,7 @@ public enum ErrorCode {
     LOGIN_ID_CONFLICT(HttpStatus.CONFLICT, "AUTH409", "이미 사용 중이에요"),
     INVALID_KAKAO_TOKEN(HttpStatus.UNAUTHORIZED, "AUTH401", "카카오 인증이 유효하지 않습니다."),
     KAKAO_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AUTH503", "카카오 로그인에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."),
+    KAKAO_UNLINK_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "USER503", "카카오 연결 해제에 실패했습니다. 잠시 후 다시 시도해 주세요."),
     NICKNAME_REQUIRED(HttpStatus.FORBIDDEN, "USER403", "닉네임 설정을 완료해 주세요."),
     NICKNAME_CONFLICT(HttpStatus.CONFLICT, "USER409", "이미 사용 중이에요"),
     NICKNAME_ALREADY_SET(HttpStatus.CONFLICT, "USER410", "닉네임 설정이 이미 완료됐습니다."),

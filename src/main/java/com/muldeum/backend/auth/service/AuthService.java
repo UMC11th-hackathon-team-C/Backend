@@ -21,6 +21,7 @@ public class AuthService {
     public LoginResponse login(String token) {
         String kakaoId = kakao.verify(token);
         User user = users.findByKakaoId(kakaoId).orElseGet(() -> register(kakaoId));
+        user.requireActive();
         return tokens.issue(user);
     }
 

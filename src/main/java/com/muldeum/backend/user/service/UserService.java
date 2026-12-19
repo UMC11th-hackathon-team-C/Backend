@@ -37,6 +37,7 @@ public class UserService {
     public ProfileResponse setNickname(Long id, String nickname) {
         User user = users.findForNicknameUpdate(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+        user.requireActive();
         // 네트워크 재시도는 같은 결과를 반환합니다.
         if (nickname.equals(user.getNickname())) {
             return response(user);
@@ -57,7 +58,9 @@ public class UserService {
     }
 
     private User find(Long id) {
-        return users.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+        User user = users.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+        user.requireActive();
+        return user;
     }
 
     private ProfileResponse response(User user) {
