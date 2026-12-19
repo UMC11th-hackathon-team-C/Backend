@@ -56,7 +56,7 @@ public class LocalAuthService {
 
     public LoginResponse login(String loginId, String password) {
         User user = users.findByLoginId(normalize(loginId)).orElse(null);
-        boolean local = user != null && user.getLoginType() == LoginType.LOCAL && user.getPassword() != null;
+        boolean local = user != null && user.getLoginType() == LoginType.LOCAL && !user.isWithdrawalRequested() && user.getPassword() != null;
         // 없는 아이디도 해시 비교를 수행하고 동일한 오류로 응답합니다.
         boolean matches = passwords.matches(password, local ? user.getPassword() : dummyHash);
         if (!local || !matches) {

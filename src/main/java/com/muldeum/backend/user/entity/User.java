@@ -48,6 +48,20 @@ public class User extends BaseTimeEntity {
     @Column(name = "fcm_token", length = 512)
     private String fcmToken;
 
+    @Column(name = "withdrawal_requested", nullable = false, columnDefinition = "boolean default false")
+    private boolean withdrawalRequested = false;
+
+    public boolean isWithdrawalRequested() { return withdrawalRequested; }
+
+    public void requestWithdrawal() { this.withdrawalRequested = true; }
+
+    public void requireActive() {
+        if (withdrawalRequested) {
+            throw new com.muldeum.backend.global.exception.BusinessException(
+                    com.muldeum.backend.global.exception.ErrorCode.UNAUTHORIZED);
+        }
+    }
+
     protected User() {
     }
 

@@ -47,8 +47,9 @@ public class MissionTxService {
     // 동시 요청 시 유니크 제약(uk_daily_missions_user_date) 충돌을 안전하게 복구하기 위해 독립 트랜잭션 사용
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public DailyMission createTodayRandomMission(Long userId, LocalDate today) {
-        User user = userRepository.findById(userId)
+        User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+        user.requireActive();
         List<Color> palette = colorRepository.findAllByDefaultPaletteTrueOrderByIdAsc();
         if (palette.isEmpty()) {
             throw new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR);
@@ -67,6 +68,8 @@ public class MissionTxService {
             String extractedHex,
             double similarityScore,
             LocalDateTime verifiedAt) {
+        userRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED)).requireActive();
         DailyMission mission = dailyMissionRepository.findByIdAndUserIdForUpdate(missionId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
 
@@ -119,6 +122,8 @@ public class MissionTxService {
     // S3 삭제 성공 후 DB의 photo_url을 비우고 도감 대표 사진을 최신 남은 사진으로 대체합니다.
     @Transactional
     public String clearPhotoAndReplaceRepresentative(Long userId, Long missionId) {
+        userRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED)).requireActive();
         DailyMission mission = dailyMissionRepository.findByIdAndUserIdForUpdate(missionId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (!mission.isVerified() || mission.getPhotoUrl() == null) {
