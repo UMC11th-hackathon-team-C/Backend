@@ -48,3 +48,19 @@ PR을 develop에 합친 뒤 develop → main PR을 머지하면 자동 실행됩
 빌드, SSH, 업로드, 서비스 재시작 단계의 성공 여부는 Actions 로그에서 확인합니다. 성공 후 외부 /health 및 Swagger에도 접속해 확인합니다.
 
 RDS를 사용하려면 서비스에 mysql 프로필과 DB 환경변수를 설정합니다. 기본 local 프로필은 H2 인메모리 DB를 사용하므로 앱 재시작 시 데이터가 사라집니다. JAR 복구는 데이터베이스 변경을 되돌리지 않습니다.
+
+
+## CloudFront HTTPS 접속
+
+- API Base URL: `https://d7gtcp2pfwlq5.cloudfront.net`
+- Swagger: `https://d7gtcp2pfwlq5.cloudfront.net/swagger-ui/index.html`
+- 원본: EC2 퍼블릭 DNS, HTTP 8080, 원본 경로 없음
+- 뷰어: HTTPS only, HTTP 메서드 7개 모두 허용
+- 캐시 정책: CachingDisabled
+- 원본 요청 정책: AllViewerExceptHostHeader (인증 헤더·쿼리·쿠키 전달)
+
+Swagger의 OpenAPI 서버 URL은 `/`입니다. 브라우저가 Swagger를 연 주소를 기준으로 API를 호출하므로 CloudFront에서는 HTTPS 주소를, 로컬에서는 localhost 주소를 사용합니다. EC2의 내부 HTTP 원본 주소를 문서 실행 대상으로 자동 생성하지 않습니다. 별도 환경변수나 전달 헤더 신뢰 설정은 필요하지 않습니다.
+
+배포 후 `/v3/api-docs`의 `servers[0].url`이 `/`인지 확인하고, Swagger에서 로그인 → Authorize → `/api/users/me` 호출을 확인합니다. 프론트의 Base URL에는 CloudFront HTTPS 주소를 사용합니다. Flutter 웹은 별도로 서버 CORS 허용 출처 확인이 필요합니다.
+
+현재 앱과 CloudFront 사이는 HTTPS이고 CloudFront와 EC2 사이는 HTTP입니다. EC2 8080은 원본 접속에 필요하므로 무조건 차단하거나 localhost로만 바인딩하면 안 됩니다. 추후 원본 접근 제한·구간 암호화는 별도 검토합니다. EC2 공인 주소가 바뀌면 CloudFront 원본 DNS와 CD 접속 설정도 갱신합니다.
