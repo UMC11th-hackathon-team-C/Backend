@@ -75,6 +75,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ApiResponse<Void>> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
         return ResponseEntity.status(405)
+                .headers(e.getHeaders())
                 .body(ApiResponse.onFailure("COMMON405", "지원하지 않는 HTTP 메서드입니다."));
     }
 
