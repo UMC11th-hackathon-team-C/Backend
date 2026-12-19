@@ -158,6 +158,8 @@ class LocalAuthIntegrationTest {
     @Test
     void swaggerDescribesPublicLocalEndpointsAndErrorExamples() throws Exception {
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.servers.length()").value(1))
+                .andExpect(jsonPath("$.servers[0].url").value("/"))
                 .andExpect(jsonPath("$.paths['/api/auth/signup'].post.responses['201']").exists())
                 .andExpect(jsonPath("$.paths['/api/auth/signup'].post.responses['409'].content['application/json'].examples.LOGIN_ID_CONFLICT.value.code").value("AUTH409"))
                 .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['401'].content['application/json'].examples.INVALID_LOCAL_CREDENTIALS.value.code").value("LOCAL401"))
