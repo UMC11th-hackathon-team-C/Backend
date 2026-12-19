@@ -4,6 +4,7 @@ import com.muldeum.backend.color.dto.ColorDetailResponse;
 import com.muldeum.backend.color.dto.ColorListResponse;
 import com.muldeum.backend.color.dto.ColorMixRequest;
 import com.muldeum.backend.color.dto.ColorMixResponse;
+import com.muldeum.backend.color.dto.ColorSummary;
 import com.muldeum.backend.color.service.ColorService;
 import com.muldeum.backend.global.exception.BusinessException;
 import com.muldeum.backend.global.exception.ErrorCode;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -43,16 +45,16 @@ public class ColorController {
                       "code": "COMMON200",
                       "message": "요청에 성공했습니다.",
                       "result": {
-                        "collectedCount": 12,
-                        "progressCount": 5,
+                        "collectedCount": 9,
+                        "progressCount": 2,
                         "requiredCount": 7,
-                        "remainingToNextMix": 2,
+                        "remainingToNextMix": 5,
                         "availableMixCount": 1,
                         "canMixToday": true,
                         "tomorrowColor": null,
                         "colors": [
-                          { "userColorId": 1, "colorId": 1, "name": "레드", "hexCode": "#FFA8A0", "acquireType": "VERIFIED" },
-                          { "userColorId": 6, "colorId": 7, "name": "라벤더 퍼플", "hexCode": "#B8A1E3", "acquireType": "MIXED" }
+                          { "userColorId": 1, "colorId": 1, "name": "빨강", "hexCode": "#FFA8A0", "acquireType": "VERIFIED" },
+                          { "userColorId": 6, "colorId": 8, "name": "남색", "hexCode": "#B8A1E3", "acquireType": "MIXED" }
                         ]
                       }
                     }
@@ -73,15 +75,15 @@ public class ColorController {
                       "message": "요청에 성공했습니다.",
                       "result": {
                         "userColorId": 6,
-                        "colorId": 7,
-                        "colorName": "라벤더 퍼플",
+                        "colorId": 8,
+                        "colorName": "남색",
                         "hexCode": "#B8A1E3",
                         "acquireType": "MIXED",
                         "acquiredDate": "2026-12-15",
                         "verifyCount": 3,
-                        "representativePhotoUrl": "https://muldeum-bucket.s3.ap-southeast-2.amazonaws.com/missions/1/99.jpg",
-                        "parentColor1": { "colorId": 1, "name": "레드", "hexCode": "#FFA8A0" },
-                        "parentColor2": { "colorId": 6, "name": "블루", "hexCode": "#A9B9FF" }
+                        "representativePhotoUrl": "https://gccloud-3rd-11-344381301770-us-east-1-an.s3.us-east-1.amazonaws.com/missions/1/99.jpg?X-Amz-Signature=...",
+                        "parentColor1": { "colorId": 1, "name": "빨강", "hexCode": "#FFA8A0" },
+                        "parentColor2": { "colorId": 7, "name": "파랑", "hexCode": "#A9B9FF" }
                       }
                     }
                     """))),
@@ -95,26 +97,41 @@ public class ColorController {
         return ApiResponse.onSuccess(colorService.getColorDetail(extractUserId(jwt), userColorId));
     }
 
-    @Operation(summary = "색 조합 실행 및 내일의 색 예약 (E105~E107)", description = "보유한 서로 다른 두 색을 조합해 새 색상을 도감에 '조합(MIXED)'으로 등록하고 내일의 색으로 즉시 예약합니다. 하루에 한 번만 사용할 수 있습니다.")
+    @Operation(summary = "색 조합 결과 미리보기 (연출용)", description = "조합 연출 화면에서 탄생할 색상을 미리 조회합니다. 조합 기회를 차감하지 않습니다.")
     @ApiResponses({
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "색 조합 및 내일의 색 예약 성공", content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "조합 결과 미리보기 성공"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "COMMON400 동일 색상 또는 COLOR400 미보유 색상"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "COMMON401 인증 필요")
+    })
+    @GetMapping("/mix/preview")
+    public ApiResponse<ColorSummary> previewMix(
+            @AuthenticationPrincipal Jwt jwt,
+            @Parameter(description = "첫 번째 재료 색상 ID", example = "1", required = true) @RequestParam("firstColorId") Long firstColorId,
+            @Parameter(description = "두 번째 재료 색상 ID", example = "3", required = true) @RequestParam("secondColorId") Long secondColorId) {
+        return ApiResponse.onSuccess(colorService.previewMix(extractUserId(jwt), firstColorId, secondColorId));
+    }
+
+    @Operation(summary = "색 조합 실행 및 내일의 색 예약 (E105~E107)", description = "보유한 서로 다른 두 색을 조합합니다. 조합 기회와 일 1회 제한은 항상 차감되며, saveToCollection이 true(기본값)일 때 도감에 '조합(MIXED)'으로 등록하고 내일의 색으로 예약합니다.")
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "색 조합 처리 성공", content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
                     {
                       "isSuccess": true,
                       "code": "COMMON200",
                       "message": "요청에 성공했습니다.",
                       "result": {
                         "userColorId": 13,
-                        "newColor": { "colorId": 4, "name": "민트", "hexCode": "#9FE3B4" },
-                        "parentColor1": { "colorId": 1, "name": "레드", "hexCode": "#FFA8A0" },
-                        "parentColor2": { "colorId": 5, "name": "하늘", "hexCode": "#9EDCF2" },
-                        "reservedDate": "2026-12-18",
+                        "newColor": { "colorId": 2, "name": "주황", "hexCode": "#FFC48A" },
+                        "parentColor1": { "colorId": 1, "name": "빨강", "hexCode": "#FFA8A0" },
+                        "parentColor2": { "colorId": 3, "name": "노랑", "hexCode": "#FFE680" },
+                        "reservedDate": "2026-12-19",
                         "availableMixCount": 0,
                         "canMixToday": false
                       }
                     }
                     """))),
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "COMMON400 동일 색상 선택·기회 부족·일일 제한 초과"),
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "COMMON401 인증 필요")
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "COMMON400 동일 색상, COLOR400 미보유 색상, COLOR401 조합 기회 부족"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "COMMON401 인증 필요"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "COLOR409 오늘 이미 조합 사용 완료")
     })
     @PostMapping("/mix")
     public ApiResponse<ColorMixResponse> mixColors(

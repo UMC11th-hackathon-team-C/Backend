@@ -1,0 +1,146 @@
+
+# 물듦 미션 · 컬렉션 · 컬러 도감 API 명세서
+
+모든 엔드포인트는 로그인 후 발급받은 `Authorization: Bearer <accessToken>` 헤더가 필요하며, 닉네임 미설정 계정은 `403 USER403`을 반환합니다.
+
+## 프론트엔드 필수 연동 규칙
+
+1. **이미지 업로드 제한**: `POST /api/missions/today/verify`는 **5MB 이하의 JPEG 또는 PNG**만 허용합니다(최대 2천만 픽셀). 아이폰 촬영 원본(HEIC)은 반드시 JPEG로 변환·압축해 전송해 주세요.
+2. **S3 이미지 URL 유효시간**: `photoUrl`, `representativePhotoUrl`은 **60분간 유효한 S3 Presigned URL**입니다. 로컬 스토리지에 URL을 영구 캐싱하지 말고 API 응답의 최신 URL을 그대로 렌더링해 주세요.
+3. **도감 기본 12색 기준** (UI·DB 파스텔 HEX 고정):
+   - `빨강(#FFA8A0)`, `주황(#FFC48A)`, `노랑(#FFE680)`, `연두(#CEDA9D)`, `초록(#9FE3B4)`, `하늘(#9EDCF2)`, `파랑(#A9B9FF)`, `남색(#B8A1E3)`, `보라(#DCC2FA)`, `분홍(#FFB4D5)`, `회색 1(#8E8E96)`, `회색 2(#E4E4E7)`
+4. **기존 Mock 대비 하위 호환 변경점**:
+   - 기존 URL과 응답 필드는 모두 유지되며, 아래 표의 신규 필드만 추가되었습니다.
+   - `mockSuccess` 쿼리 파라미터는 제거되었으나 기존 코드 호환을 위해 보내더라도 무시하고 실제 색상 분석을 수행합니다.
+
+---
+
+## 엔드포인트 요약
+
+|   메서드   | 경로                                   | 설명                                                        | 비고                                                                  |
+| :--------: | -------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------- |
+|  `GET`  | `/api/missions/today`                | 오늘의 색 미션 조회 (없으면 12색 중 자동 배정)              | `sourceType`, `tomorrowColor` 추가                                |
+|  `POST`  | `/api/missions/today/verify`         | 카메라 사진 색상 인증 (`multipart/form-data`, `image`)  | 5MB 제한, 당일 재인증 `409 MISSION409`, `userColorId` 추가        |
+|  `GET`  | `/api/collections/monthly`           | 월간 인증 달력 조회 (`?year=2026&month=12`)               | 인증 완료 날만 반환, `isVerified`, `sourceType` 추가              |
+|  `GET`  | `/api/collections/{missionId}`       | 날짜별 인증 사진 팝업 상세 조회                             | 사진 삭제된 날은 `200 OK` + `photoUrl: null`, `hasPhoto: false` |
+| `DELETE` | `/api/collections/{missionId}/photo` | 인증 사진 삭제 (달력 색상·도감 유지, 당일 재업로드 차단)   | 사진 없으면 `404 COLLECTION404`                                     |
+|  `GET`  | `/api/colors`                        | 컬러 도감 목록 및 조합 게이지 조회                          | 7개당 조합 기회 1회, `tomorrowColor` 포함                           |
+|  `GET`  | `/api/colors/{userColorId}`          | 컬러 도감 색 상세 조회                                      | 획득 방법, 인증 횟수, 대표 사진, 조합 재료 2색                        |
+|  `GET`  | `/api/colors/mix/preview`            | 색 조합 결과 미리보기 (`?firstColorId=1&secondColorId=7`) | 연출용, 조합 기회 차감 없음                                           |
+|  `POST`  | `/api/colors/mix`                    | 색 조합 실행 및 내일의 색 예약                              | `saveToCollection` 기본 `true` (`false`면 기회만 차감)          |
+
+---
+
+## 주요 API 상세
+
+### 1. 오늘의 색 조회 — `GET /api/missions/today`
+
+```json
+{
+  "isSuccess": true,
+  "code": "COMMON200",
+  "message": "요청에 성공했습니다.",
+  "result": {
+    "missionId": 101,
+    "missionDate": "2026-12-19",
+    "colorId": 1,
+    "colorName": "빨강",
+    "hexCode": "#FFA8A0",
+    "isVerified": false,
+    "sourceType": "RANDOM",
+    "tomorrowColor": null
+  }
+}
+```
+
+- 슬롯머신 첫 접속 연출 여부는 프론트 로컬 저장소에서 처리합니다.
+
+### 2. 카메라 사진 색상 인증 — `POST /api/missions/today/verify`
+
+- **Content-Type**: `multipart/form-data` / Part 이름: `image` (JPEG 또는 PNG, ≤ 5MB)
+- **성공 응답 (`isVerified: true`)**:
+
+```json
+{
+  "isSuccess": true,
+  "code": "COMMON200",
+  "message": "요청에 성공했습니다.",
+  "result": {
+    "isVerified": true,
+    "targetColor": { "name": "빨강", "hexCode": "#FFA8A0" },
+    "representativeColors": ["#8C7A6B", "#D32F2F", "#F5EFE6", "#4A5568", "#D6C7B2"],
+    "matchedIndex": 2,
+    "similarityScore": 94.5,
+    "photoUrl": "https://...s3.us-east-1.amazonaws.com/...?X-Amz-Signature=...",
+    "userColorId": 1
+  }
+}
+```
+
+- **실패 응답 (`isVerified: false`)**: S3에 저장하지 않으며 `matchedIndex: null`, `photoUrl: null`, `userColorId: null`을 반환합니다.
+
+### 3. 컬렉션 사진 상세 — `GET /api/collections/{missionId}`
+
+- **사진이 삭제된 날**에도 `200 OK`로 응답합니다(`photoUrl: null`, `hasPhoto: false`). 프론트 팝업에서 `"사진을 삭제한 날이에요"` UI를 표시하고, `userColorId`로 도감 상세 이동에 사용할 수 있습니다.
+
+```json
+{
+  "isSuccess": true,
+  "code": "COMMON200",
+  "message": "요청에 성공했습니다.",
+  "result": {
+    "missionId": 99,
+    "date": "2026-12-15",
+    "dayOfWeek": "화",
+    "colorName": "보라",
+    "hexCode": "#DCC2FA",
+    "photoUrl": null,
+    "hasPhoto": false,
+    "sourceType": "MIXED",
+    "userColorId": 6
+  }
+}
+```
+
+### 4. 색 조합 실행 — `POST /api/colors/mix`
+
+- **요청 Body**:
+
+```json
+{
+  "firstColorId": 1,
+  "secondColorId": 7,
+  "saveToCollection": true
+}
+```
+
+- `saveToCollection`은 생략 시 `true`로 동작합니다.
+  - `true` ("도감에 저장하기"): 조합 기회 차감 + 도감 등록 + 내일의 색 예약 (`userColorId`, `reservedDate` 반환)
+  - `false` ("저장하지 않을래요"): 무한 재시도 방지를 위해 조합 기회 및 당일 1회 제한만 차감 (`userColorId: null`, `reservedDate: null`)
+
+---
+
+## 사진 삭제 실패 및 재시도
+
+`DELETE /api/collections/{missionId}/photo`는 권한·사진 존재 확인 → S3 삭제 → DB 사진 경로 정리 순서로 처리합니다. 외부 S3 호출 중에는 DB 트랜잭션을 유지하지 않습니다.
+
+- S3 삭제 실패: HTTP 503 / AWS503. 미션 사진 경로와 도감 대표 사진을 그대로 유지합니다. 프론트는 삭제 완료로 표시하지 말고 같은 missionId로 재시도할 수 있습니다.
+- S3 삭제 성공 후 DB 처리 실패: 성공으로 응답하지 않으며 DB 롤백으로 경로가 남습니다. 같은 요청을 재시도하면 S3의 동일 객체 삭제 후 DB 정리를 다시 시도합니다. 이 사이에는 이전 사진 URL이 실제로 열리지 않을 수 있습니다.
+- 모두 성공: HTTP 200 / deleted=true. 도감 색·인증 횟수·인증일 수는 유지하고 대표 사진은 남은 최신 인증 사진으로 대체합니다.
+- DB 정리까지 완료된 후 동일 ID 재삭제: 기존 계약대로 HTTP 404 / COLLECTION404.
+
+## 주요 에러 코드
+
+|  HTTP  | `code`          | 발생 상황                                                                     |
+| :-----: | ----------------- | ----------------------------------------------------------------------------- |
+| `400` | `COMMON400`     | 잘못된 입력, 빈 파일, 지원하지 않는 이미지 형식(HEIC 등), 동일 색상 조합 요청 |
+| `400` | `COLOR400`      | 도감에 보유하지 않은 색상을 조합 재료로 선택                                  |
+| `400` | `COLOR401`      | 사용 가능한 조합 기회 부족 (7개당 1회)                                        |
+| `401` | `COMMON401`     | JWT 토큰 누락·만료·변조                                                     |
+| `403` | `USER403`       | 닉네임 설정 미완료                                                            |
+| `404` | `COMMON404`     | 존재하지 않거나 본인 소유가 아닌 미션·도감 항목                              |
+| `404` | `COLLECTION404` | 이미 삭제되었거나 사진이 없는 미션에 사진 삭제 재요청                         |
+| `409` | `MISSION409`    | 오늘 이미 색상 인증 완료 (사진 삭제 후 당일 재업로드 포함)                    |
+| `409` | `COLOR409`      | 오늘 이미 색 조합을 사용함 (일 1회 제한)                                      |
+| `413` | `COMMON413`     | 업로드 파일 5MB 초과                                                          |
+| `503` | `AWS503`        | AWS Rekognition 또는 S3 연동 일시 오류                                        |

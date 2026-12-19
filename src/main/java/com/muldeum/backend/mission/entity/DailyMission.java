@@ -65,6 +65,46 @@ public class DailyMission extends BaseTimeEntity {
     protected DailyMission() {
     }
 
+    // 기본 12색 중 랜덤으로 오늘의 미션 생성
+    public static DailyMission randomMission(User user, Color color, LocalDate missionDate) {
+        DailyMission mission = new DailyMission();
+        mission.user = user;
+        mission.color = color;
+        mission.missionDate = missionDate;
+        mission.sourceType = MissionSourceType.RANDOM;
+        return mission;
+    }
+
+    // 색 조합으로 내일의 미션 예약 생성
+    public static DailyMission mixedMission(User user, Color color, LocalDate missionDate) {
+        DailyMission mission = new DailyMission();
+        mission.user = user;
+        mission.color = color;
+        mission.missionDate = missionDate;
+        mission.sourceType = MissionSourceType.MIXED;
+        return mission;
+    }
+
+    // 미인증 상태의 내일 미션 색상을 조합 결과 색으로 갱신
+    public void updateReservedColor(Color color) {
+        this.color = color;
+        this.sourceType = MissionSourceType.MIXED;
+    }
+
+    // 사진 색상 인증 통과 시 인증 완료 기록
+    public void markVerified(String photoKey, String extractedHexCode, double similarityScore, LocalDateTime verifiedAt) {
+        this.verified = true;
+        this.photoUrl = photoKey;
+        this.extractedHexCode = extractedHexCode;
+        this.similarityScore = similarityScore;
+        this.verifiedAt = verifiedAt;
+    }
+
+    // 사진만 삭제 (달력 색상과 당일 재업로드 차단을 위해 verified=true는 유지)
+    public void clearPhoto() {
+        this.photoUrl = null;
+    }
+
     public Long getId() {
         return id;
     }

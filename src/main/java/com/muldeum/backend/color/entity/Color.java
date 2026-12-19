@@ -43,6 +43,11 @@ public class Color {
         this.defaultPalette = defaultPalette;
     }
 
+    // 시드 데이터 동기화 시 최신 도감 색상명 반영
+    public void updateName(String name) {
+        this.name = name;
+    }
+
     public Long getId() {
         return id;
     }

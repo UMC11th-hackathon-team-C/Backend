@@ -9,5 +9,8 @@ public record CollectionDetailResponse(
         String dayOfWeek,
         String colorName,
         String hexCode,
-        String photoUrl) {
+        String photoUrl,
+        boolean hasPhoto,
+        String sourceType,
+        Long userColorId) {
 }

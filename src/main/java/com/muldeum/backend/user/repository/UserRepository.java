@@ -17,4 +17,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
     Optional<User> findForNicknameUpdate(@Param("id") Long id);
+
+    // 색 조합 기회 차감 등 동시 요청 방어가 필요한 갱신용 비관적 쓰기 락 조회
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findByIdForUpdate(@Param("id") Long id);
 }

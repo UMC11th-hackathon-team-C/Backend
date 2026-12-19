@@ -1,96 +1,149 @@
 package com.muldeum.backend.mission.service;
 
+import com.muldeum.backend.color.dto.ColorSummary;
+import com.muldeum.backend.color.entity.Color;
 import com.muldeum.backend.global.exception.BusinessException;
 import com.muldeum.backend.global.exception.ErrorCode;
+import com.muldeum.backend.mission.domain.ColorSimilarityMatcher;
 import com.muldeum.backend.mission.dto.CollectionDetailResponse;
 import com.muldeum.backend.mission.dto.MissionVerifyResponse;
 import com.muldeum.backend.mission.dto.MonthlyCollectionResponse;
 import com.muldeum.backend.mission.dto.PhotoDeleteResponse;
 import com.muldeum.backend.mission.dto.TodayMissionResponse;
-import java.time.LocalDate;
+import com.muldeum.backend.mission.entity.DailyMission;
+import com.muldeum.backend.mission.infra.ColorAnalyzer;
+import com.muldeum.backend.mission.infra.DominantColor;
+import com.muldeum.backend.mission.infra.PhotoStorage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.List;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartFile;
 
-// 프론트엔드 우선 연동을 위한 미션·컬렉션 Mock 서비스 (추후 DB·S3·Rekognition 로직으로 교체)
+// 외부 API(Rekognition·S3)와 DB 트랜잭션 경계를 분리해 조율하는 미션·컬렉션 퍼사드 서비스
 @Service
 public class MissionService {
 
+    private static final Logger log = LoggerFactory.getLogger(MissionService.class);
+    private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
+    private static final long MAX_IMAGE_PIXELS = 20_000_000L;
+
+    private final MissionTxService missionTxService;
+    private final ColorAnalyzer colorAnalyzer;
+    private final ColorSimilarityMatcher colorSimilarityMatcher;
+    private final PhotoStorage photoStorage;
+    private final Clock clock;
+
+    public MissionService(
+            MissionTxService missionTxService,
+            ColorAnalyzer colorAnalyzer,
+            ColorSimilarityMatcher colorSimilarityMatcher,
+            PhotoStorage photoStorage,
+            Clock clock) {
+        this.missionTxService = missionTxService;
+        this.colorAnalyzer = colorAnalyzer;
+        this.colorSimilarityMatcher = colorSimilarityMatcher;
+        this.photoStorage = photoStorage;
+        this.clock = clock;
+    }
+
     public TodayMissionResponse getTodayMission(Long userId) {
+        LocalDate today = LocalDate.now(clock);
+        DailyMission todayMission = getOrCreateTodayMission(userId, today);
+        ColorSummary tomorrowColor = missionTxService.findMissionWithColor(userId, today.plusDays(1))
+                .map(m -> toColorSummary(m.getColor()))
+                .orElse(null);
+
+        Color color = todayMission.getColor();
         return new TodayMissionResponse(
-                101L,
-                LocalDate.now(),
-                1L,
-                "빨강",
-                "#FFA8A0",
-                false);
+                todayMission.getId(),
+                todayMission.getMissionDate(),
+                color.getId(),
+                color.getName(),
+                color.getHexCode(),
+                todayMission.isVerified(),
+                todayMission.getSourceType().name(),
+                tomorrowColor);
     }
 
-    public MissionVerifyResponse verifyTodayPhoto(Long userId, MultipartFile image, boolean mockSuccess) {
-        validateImage(image);
+    public MissionVerifyResponse verifyTodayPhoto(Long userId, MultipartFile image) {
+        ValidatedImage validatedImage = validateAndReadImage(image);
+        LocalDate today = LocalDate.now(clock);
 
-        MissionVerifyResponse.TargetColor target = new MissionVerifyResponse.TargetColor("빨강", "#FFA8A0");
+        // 1) 짧은 읽기/생성 트랜잭션으로 오늘 미션 확인 및 이미 인증된 경우 외부 API 호출 전 즉시 차단
+        DailyMission todayMission = getOrCreateTodayMission(userId, today);
+        if (todayMission.isVerified()) {
+            throw new BusinessException(ErrorCode.MISSION_ALREADY_VERIFIED);
+        }
 
-        if (mockSuccess) {
+        Color targetColor = todayMission.getColor();
+        MissionVerifyResponse.TargetColor targetDto = new MissionVerifyResponse.TargetColor(
+                targetColor.getName(),
+                targetColor.getHexCode());
+
+        // 2) 트랜잭션 밖에서 Rekognition(Bytes) 또는 로컬 분석기로 대표색 5개 추출
+        List<DominantColor> dominantColors = colorAnalyzer.extractDominantColors(validatedImage.bytes());
+        List<String> representativeHexes = dominantColors.stream()
+                .map(DominantColor::hexCode)
+                .toList();
+
+        // 3) 현실 사물 기준 HSV 범위 및 최소 픽셀 비율 판정
+        ColorSimilarityMatcher.MatchResult match = colorSimilarityMatcher.evaluate(
+                targetColor.getHexCode(), dominantColors);
+
+        if (!match.verified()) {
             return new MissionVerifyResponse(
-                    true,
-                    target,
-                    List.of("#8C7A6B", "#FFA8A0", "#F5EFE6", "#4A5568", "#D6C7B2"),
-                    2,
-                    94.5,
-                    "https://muldeum-bucket.s3.ap-southeast-2.amazonaws.com/missions/" + userId + "/today.jpg");
+                    false,
+                    targetDto,
+                    representativeHexes,
+                    null,
+                    match.similarityScore(),
+                    null,
+                    null);
         }
 
-        // Mock 판정만 제공하며 S3 저장·Rekognition 분석은 아직 수행하지 않습니다.
+        // 4) 인증 성공 시에만 S3 업로드 수행 (표준 MIME 타입으로 정규화)
+        String uploadedKey = photoStorage.uploadMissionPhoto(
+                userId,
+                todayMission.getId(),
+                validatedImage.bytes(),
+                validatedImage.normalizedContentType());
+
+        // 5) 짧은 쓰기 트랜잭션 커밋 (동시 요청 충돌이나 DB 오류 시 방금 올린 S3 파일 보상 삭제)
+        Long userColorId;
+        try {
+            userColorId = missionTxService.completeVerification(
+                    userId,
+                    todayMission.getId(),
+                    uploadedKey,
+                    match.matchedHexCode(),
+                    match.similarityScore(),
+                    LocalDateTime.now(clock));
+        } catch (RuntimeException e) {
+            safeDeletePhoto(uploadedKey);
+            throw e;
+        }
+
+        String resolvedUrl = photoStorage.resolvePhotoUrl(uploadedKey);
         return new MissionVerifyResponse(
-                false,
-                target,
-                List.of("#7D7D82", "#A8A8AD", "#D1D1D6", "#48484A", "#AEAEB2"),
-                null,
-                31.2,
-                null);
-    }
-
-    private void validateImage(MultipartFile image) {
-        if (image == null || image.isEmpty()) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
-        }
-        if (image.getSize() > 10L * 1024 * 1024) {
-            throw new MaxUploadSizeExceededException(10L * 1024 * 1024);
-        }
-        boolean png = "image/png".equalsIgnoreCase(image.getContentType());
-        boolean jpeg = "image/jpeg".equalsIgnoreCase(image.getContentType());
-        if (!png && !jpeg) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
-        }
-        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(image.getBytes()))) {
-            var readers = ImageIO.getImageReaders(input);
-            if (!readers.hasNext()) {
-                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
-            }
-            var reader = readers.next();
-            try {
-                String expected = png ? "png" : "JPEG";
-                if (!expected.equalsIgnoreCase(reader.getFormatName())) {
-                    throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
-                }
-                reader.setInput(input, true, true);
-                // 압축된 파일의 과도한 메모리 사용을 디코딩 전에 제한합니다.
-                long pixels = (long) reader.getWidth(0) * reader.getHeight(0);
-                if (pixels <= 0 || pixels > 20_000_000 || reader.read(0) == null) {
-                    throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
-                }
-            } finally {
-                reader.dispose();
-            }
-        } catch (IOException | IllegalArgumentException e) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
-        }
+                true,
+                targetDto,
+                representativeHexes,
+                match.matchedIndex(),
+                match.similarityScore(),
+                resolvedUrl,
+                userColorId);
     }
 
     public MonthlyCollectionResponse getMonthlyCollection(Long userId, int year, int month) {
@@ -98,17 +151,24 @@ public class MissionService {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
 
-        LocalDate sampleDate1 = LocalDate.of(year, month, 11);
-        LocalDate sampleDate2 = LocalDate.of(year, month, 15);
+        YearMonth yearMonth = YearMonth.of(year, month);
+        LocalDate today = LocalDate.now(clock);
+        List<DailyMission> missions = missionTxService.findVerifiedMonthlyMissions(
+                userId, yearMonth.atDay(1), yearMonth.atEndOfMonth());
 
-        return new MonthlyCollectionResponse(
-                year,
-                month,
-                List.of(
-                        new MonthlyCollectionResponse.CollectionDayItem(
-                                95L, sampleDate1, "레드", "#FFA8A0", true, false),
-                        new MonthlyCollectionResponse.CollectionDayItem(
-                                99L, sampleDate2, "라벤더 퍼플", "#B8A1E3", true, sampleDate2.equals(LocalDate.now()))));
+        List<MonthlyCollectionResponse.CollectionDayItem> days = missions.stream()
+                .map(mission -> new MonthlyCollectionResponse.CollectionDayItem(
+                        mission.getId(),
+                        mission.getMissionDate(),
+                        mission.getColor().getName(),
+                        mission.getColor().getHexCode(),
+                        mission.getPhotoUrl() != null && !mission.getPhotoUrl().isBlank(),
+                        mission.getMissionDate().equals(today),
+                        mission.isVerified(),
+                        mission.getSourceType().name()))
+                .toList();
+
+        return new MonthlyCollectionResponse(year, month, days);
     }
 
     public CollectionDetailResponse getCollectionDetail(Long userId, Long missionId) {
@@ -116,19 +176,124 @@ public class MissionService {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
 
+        MissionTxService.CollectionDetailSnapshot snapshot = missionTxService.findCollectionDetail(userId, missionId);
+        DailyMission mission = snapshot.mission();
+        String resolvedUrl = photoStorage.resolvePhotoUrl(mission.getPhotoUrl());
+
         return new CollectionDetailResponse(
-                missionId,
-                LocalDate.of(2026, 12, 15),
-                "화",
-                "라벤더 퍼플",
-                "#B8A1E3",
-                "https://muldeum-bucket.s3.ap-southeast-2.amazonaws.com/missions/" + userId + "/" + missionId + ".jpg");
+                mission.getId(),
+                mission.getMissionDate(),
+                toKoreanDayOfWeek(mission.getMissionDate().getDayOfWeek()),
+                mission.getColor().getName(),
+                mission.getColor().getHexCode(),
+                resolvedUrl,
+                resolvedUrl != null,
+                mission.getSourceType().name(),
+                snapshot.userColorId());
     }
 
     public PhotoDeleteResponse deleteCollectionPhoto(Long userId, Long missionId) {
         if (missionId == null || missionId <= 0) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
+
+        String oldPhotoKey = missionTxService.findPhotoKeyForDeletion(userId, missionId);
+        // S3 실패는 503으로 전파하고 DB 경로를 보존합니다. 외부 호출 중에는 DB 트랜잭션을 열지 않습니다.
+        photoStorage.deletePhoto(oldPhotoKey);
+        // S3 삭제 확인 후에만 DB를 정리합니다. DB 실패 시에도 경로가 남아 동일 삭제를 재시도할 수 있습니다.
+        missionTxService.clearPhotoAndReplaceRepresentative(userId, missionId);
         return new PhotoDeleteResponse(missionId, true);
+    }
+
+    private DailyMission getOrCreateTodayMission(Long userId, LocalDate today) {
+        return missionTxService.findMissionWithColor(userId, today)
+                .orElseGet(() -> {
+                    try {
+                        return missionTxService.createTodayRandomMission(userId, today);
+                    } catch (DataIntegrityViolationException e) {
+                        // 동시 진입으로 다른 요청이 먼저 생성한 경우 기존 오늘 미션을 재조회해 반환
+                        return missionTxService.findMissionWithColor(userId, today)
+                                .orElseThrow(() -> e);
+                    }
+                });
+    }
+
+    private ValidatedImage validateAndReadImage(MultipartFile image) {
+        if (image == null || image.isEmpty()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+        if (image.getSize() > MAX_IMAGE_BYTES) {
+            throw new MaxUploadSizeExceededException(MAX_IMAGE_BYTES);
+        }
+        // 모바일 클라이언트가 보내는 'image/jpg'나 '; charset=...' 파라미터를 정규화
+        String rawType = image.getContentType();
+        String baseType = rawType == null ? "" : rawType.split(";")[0].trim().toLowerCase();
+        boolean png = "image/png".equals(baseType);
+        boolean jpeg = "image/jpeg".equals(baseType) || "image/jpg".equals(baseType);
+        if (!png && !jpeg) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+
+        try {
+            byte[] bytes = image.getBytes();
+            if (bytes.length == 0) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+            }
+            if (bytes.length > MAX_IMAGE_BYTES) {
+                throw new MaxUploadSizeExceededException(MAX_IMAGE_BYTES);
+            }
+            try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+                var readers = ImageIO.getImageReaders(input);
+                if (!readers.hasNext()) {
+                    throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+                }
+                var reader = readers.next();
+                try {
+                    String expected = png ? "png" : "JPEG";
+                    if (!expected.equalsIgnoreCase(reader.getFormatName())) {
+                        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+                    }
+                    reader.setInput(input, true, true);
+                    // 압축 폭탄 이미지의 메모리 과다 사용을 디코딩 전에 차단
+                    long pixels = (long) reader.getWidth(0) * reader.getHeight(0);
+                    if (pixels <= 0 || pixels > MAX_IMAGE_PIXELS || reader.read(0) == null) {
+                        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+                    }
+                } finally {
+                    reader.dispose();
+                }
+            }
+            String normalizedContentType = png ? "image/png" : "image/jpeg";
+            return new ValidatedImage(bytes, normalizedContentType);
+        } catch (IOException | IllegalArgumentException e) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private record ValidatedImage(byte[] bytes, String normalizedContentType) {
+    }
+
+    private void safeDeletePhoto(String objectKey) {
+        try {
+            photoStorage.deletePhoto(objectKey);
+        } catch (RuntimeException e) {
+            log.warn("S3 사진 삭제 중 오류가 발생했습니다. key={}", objectKey, e);
+        }
+    }
+
+    private ColorSummary toColorSummary(Color color) {
+        return new ColorSummary(color.getId(), color.getName(), color.getHexCode());
+    }
+
+    private String toKoreanDayOfWeek(DayOfWeek dayOfWeek) {
+        return switch (dayOfWeek) {
+            case MONDAY -> "월";
+            case TUESDAY -> "화";
+            case WEDNESDAY -> "수";
+            case THURSDAY -> "목";
+            case FRIDAY -> "금";
+            case SATURDAY -> "토";
+            case SUNDAY -> "일";
+        };
     }
 }
