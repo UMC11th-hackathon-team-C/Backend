@@ -9,6 +9,8 @@ import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
 
 public interface UserRepository extends JpaRepository<User, Long> {
+    java.util.List<User> findByWithdrawalRequestedTrueOrderByIdAsc();
+
     Optional<User> findByKakaoId(String kakaoId);
     Optional<User> findByLoginId(String loginId);
     boolean existsByLoginId(String loginId);

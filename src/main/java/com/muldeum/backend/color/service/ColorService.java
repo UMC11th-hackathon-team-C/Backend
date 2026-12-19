@@ -62,6 +62,7 @@ public class ColorService {
     public ColorListResponse getMyColors(Long userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+        user.requireActive();
         LocalDate today = LocalDate.now(clock);
 
         List<UserColor> userColors = userColorRepository.findAllByUserIdWithColor(userId);
@@ -151,6 +152,7 @@ public class ColorService {
         // 동시 요청으로 하루 1회 제한이나 조합 기회를 초과하지 않도록 비관적 쓰기 락 적용
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+        user.requireActive();
         LocalDate today = LocalDate.now(clock);
 
         List<UserColor> owned = userColorRepository.findAllByUserIdWithColor(userId);

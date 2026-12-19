@@ -12,6 +12,13 @@ import org.springframework.data.repository.query.Param;
 
 public interface DailyMissionRepository extends JpaRepository<DailyMission, Long> {
 
+    @Query("select m.photoUrl from DailyMission m where m.user.id = :userId and m.photoUrl is not null")
+    List<String> findPhotoKeysByUserId(@Param("userId") Long userId);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("delete from DailyMission m where m.user.id = :userId")
+    void deleteAllForWithdrawal(@Param("userId") Long userId);
+
     long countByUserIdAndVerifiedTrue(Long userId);
 
     @Query("select m from DailyMission m join fetch m.color where m.user.id = :userId and m.missionDate = :missionDate")

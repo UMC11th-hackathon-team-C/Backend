@@ -64,3 +64,8 @@ Swagger의 OpenAPI 서버 URL은 `/`입니다. 브라우저가 Swagger를 연 �
 배포 후 `/v3/api-docs`의 `servers[0].url`이 `/`인지 확인하고, Swagger에서 로그인 → Authorize → `/api/users/me` 호출을 확인합니다. 프론트의 Base URL에는 CloudFront HTTPS 주소를 사용합니다. Flutter 웹은 별도로 서버 CORS 허용 출처 확인이 필요합니다.
 
 현재 앱과 CloudFront 사이는 HTTPS이고 CloudFront와 EC2 사이는 HTTP입니다. EC2 8080은 원본 접속에 필요하므로 무조건 차단하거나 localhost로만 바인딩하면 안 됩니다. 추후 원본 접근 제한·구간 암호화는 별도 검토합니다. EC2 공인 주소가 바뀌면 CloudFront 원본 DNS와 CD 접속 설정도 갱신합니다.
+
+
+## 회원탈퇴 배포 준비
+
+카카오 회원의 탈퇴에는 서버 전용 `KAKAO_ADMIN_KEY`가 추가로 필요합니다. 같은 앱의 키를 EC2 서비스 환경에 설정하고 재시작하세요. 키는 프론트에 전달하지 않습니다. 미설정 시 카카오 탈퇴는 USER503으로 거절되며 로컬 회원 탈퇴는 사용 가능합니다. `users.withdrawal_requested` 컬럼 추가 및 60초 간격의 실패 정리 재처리를 포함합니다. 배포 후 전용 계정으로만 테스트하고 기존 팀 테스트 계정은 임의로 삭제하지 않습니다. [회원탈퇴 API 및 운영 주의](withdrawal-api.md)를 참고하세요.

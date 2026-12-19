@@ -9,6 +9,13 @@ import org.springframework.data.repository.query.Param;
 
 public interface UserColorRepository extends JpaRepository<UserColor, Long> {
 
+    @Query("select uc.representativePhotoUrl from UserColor uc where uc.user.id = :userId and uc.representativePhotoUrl is not null")
+    List<String> findPhotoKeysByUserId(@Param("userId") Long userId);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("delete from UserColor uc where uc.user.id = :userId")
+    void deleteAllForWithdrawal(@Param("userId") Long userId);
+
     long countByUserId(Long userId);
 
     @Query("select uc from UserColor uc join fetch uc.color "

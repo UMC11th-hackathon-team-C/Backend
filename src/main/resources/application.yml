@@ -1,6 +1,7 @@
 auth:
   kakao:
     app-id: ${KAKAO_APP_ID:0}
+    admin-key: ${KAKAO_ADMIN_KEY:}
   jwt:
     secret: ${JWT_SECRET:}
     ttl-seconds: ${JWT_TTL_SECONDS:3600}

@@ -56,6 +56,20 @@ public class SecurityConfig {
                     ApiResponse.onFailure("COMMON401", "인증이 필요합니다."));
         };
         var denied = (org.springframework.security.web.access.AccessDeniedHandler) (request, response, error) -> {
+            if (org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication()
+                    instanceof JwtAuthenticationToken jwt) {
+                try {
+                    boolean active = users.findById(Long.valueOf(jwt.getToken().getSubject()))
+                            .map(user -> !user.isWithdrawalRequested()).orElse(false);
+                    if (!active) {
+                        entryPoint.commence(request, response, new org.springframework.security.authentication.BadCredentialsException("Inactive account"));
+                        return;
+                    }
+                } catch (NumberFormatException ignored) {
+                    entryPoint.commence(request, response, new org.springframework.security.authentication.BadCredentialsException("Invalid subject"));
+                    return;
+                }
+            }
             response.setStatus(403);
             response.setContentType("application/json;charset=UTF-8");
             mapper.writeValue(response.getOutputStream(),
@@ -73,6 +87,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/kakao").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/signup", "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/check-login-id", "/api/users/check-nickname").permitAll()
+                        .requestMatchers(HttpMethod.DELETE, "/api/users/me").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/users/me").authenticated()
                         .requestMatchers(HttpMethod.PATCH, "/api/users/me/nickname").authenticated()
                         .anyRequest().access((authentication, context) -> {
@@ -81,7 +96,7 @@ public class SecurityConfig {
                             }
                             try {
                                 boolean ready = users.findById(Long.valueOf(jwt.getToken().getSubject()))
-                                        .map(user -> user.getNickname() != null).orElse(false);
+                                        .map(user -> !user.isWithdrawalRequested() && user.getNickname() != null).orElse(false);
                                 return new AuthorizationDecision(ready);
                             } catch (NumberFormatException e) {
                                 return new AuthorizationDecision(false);
