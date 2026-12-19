@@ -61,7 +61,7 @@ public class MissionController {
         return ApiResponse.onSuccess(missionService.getTodayMission(extractUserId(jwt)));
     }
 
-    @Operation(summary = "카메라 사진 색상 인증 (C102~C104)", description = "JPEG/PNG 파일을 검증한 뒤 대표색 5개를 추출해 오늘의 색과 대조합니다. 인증 성공 시에만 S3에 저장하고 도감에 반영합니다. 파일당 최대 5MiB, 최대 2천만 픽셀 제한을 받습니다.")
+    @Operation(summary = "카메라 사진 색상 인증 (C102~C104)", description = "JPEG/PNG 파일을 검증한 뒤 전체·전경(Foreground) 대표색(최대 10개)을 분석해 오늘의 색과 대조하고 상위 5개 대표색을 반환합니다. 인증 성공 시에만 S3에 저장하고 도감에 반영합니다. 파일당 최대 5MiB, 최대 2천만 픽셀 제한을 받습니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "색상 분석 완료 (isVerified 값으로 성공/실패 분기)", content = @Content(mediaType = "application/json", examples = {
                     @ExampleObject(name = "인증 성공", value = """
