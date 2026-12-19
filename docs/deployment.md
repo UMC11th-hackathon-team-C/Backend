@@ -69,3 +69,8 @@ Swagger의 OpenAPI 서버 URL은 `/`입니다. 브라우저가 Swagger를 연 �
 ## 회원탈퇴 배포 준비
 
 카카오 회원의 탈퇴에는 서버 전용 `KAKAO_ADMIN_KEY`가 추가로 필요합니다. 같은 앱의 키를 EC2 서비스 환경에 설정하고 재시작하세요. 키는 프론트에 전달하지 않습니다. 미설정 시 카카오 탈퇴는 USER503으로 거절되며 로컬 회원 탈퇴는 사용 가능합니다. `users.withdrawal_requested` 컬럼 추가 및 60초 간격의 실패 정리 재처리를 포함합니다. 배포 후 전용 계정으로만 테스트하고 기존 팀 테스트 계정은 임의로 삭제하지 않습니다. [회원탈퇴 API 및 운영 주의](withdrawal-api.md)를 참고하세요.
+
+
+## 리프레시 토큰 배포
+
+`REFRESH_TOKEN_TTL_SECONDS`는 선택 설정이며 기본 14일입니다. `users.refresh_token_expires_at` 컬럼 추가를 확인하세요. 기존 refresh_token 컬럼에는 해시만 저장하며 추가 JWT 비밀키는 필요 없습니다. 로그인 유지 기능을 처음 적용한 앱은 새 로그인으로 두 토큰을 받아 저장해야 합니다. [갱신 API 및 구민 전달사항](refresh-token-api.md)을 참고하세요.

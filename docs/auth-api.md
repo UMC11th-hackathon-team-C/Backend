@@ -4,11 +4,11 @@
 
 1. 카카오 Flutter SDK에서 로그인하여 **카카오 액세스 토큰**을 받습니다. 사용자가 취소하면 로그인 화면에 머물고 백엔드는 호출하지 않습니다.
 2. `POST /api/auth/kakao`에 전달합니다. 서버는 카카오 토큰 정보와 사용자 조회 API를 호출하여 앱 ID, 만료, 사용자 ID를 확인합니다. 카카오 ID가 없으면 자동 가입합니다.
-3. 응답의 **물듦 accessToken**을 안전한 저장소에 보관합니다. 이후 요청은 `Authorization: Bearer {물듦 accessToken}` 헤더를 사용합니다. 카카오 토큰을 이 헤더에 넣지 않습니다.
-4. `needsNickname=true`이면 닉네임 설정, `false`이면 홈으로 이동합니다. 닉네임 미설정 회원은 내 정보와 최초 닉네임 설정 외의 서비스 API에 접근할 수 없습니다.
-5. 앱 재실행 시 저장된 물듦 토큰으로 `GET /api/users/me`를 호출합니다. 200이면 위 분기를 따르고, 401이면 토큰을 삭제하고 카카오 로그인으로 돌아갑니다.
+3. 응답의 **물듦 accessToken과 refreshToken**을 안전한 저장소에 함께 보관합니다. 일반 API 요청은 `Authorization: Bearer {물듦 accessToken}` 헤더를 사용합니다. 카카오 토큰·리프레시 토큰을 이 헤더에 넣지 않습니다.
+4. `needsNickname=true`이면 닉네임 설정, `false`이면 홈으로 이동합니다. 닉네임 미설정 회원도 내 정보·최초 닉네임 설정·회원탈퇴와 토큰 갱신·로그아웃을 사용할 수 있으며, 다른 서비스 API는 설정 후 사용합니다.
+5. 앱 재실행 시 저장된 물듦 액세스 토큰으로 `GET /api/users/me`를 호출합니다. 200이면 위 분기를 따릅니다. 401이면 저장된 refreshToken으로 `POST /api/auth/refresh`를 호출하고, 성공하면 응답의 두 토큰을 함께 교체한 뒤 내 정보를 한 번 재조회합니다. 갱신이 `REFRESH401`이거나 refreshToken이 없으면 두 토큰을 지우고 로그인 화면으로 이동합니다. 네트워크 오류·5xx에서는 토큰을 곧바로 삭제하지 않고 재시도를 안내합니다. refresh 요청에는 Authorization 헤더를 넣지 않습니다.
 
-현재 물듦 토큰 유효기간은 기본 3,600초입니다. 리프레시 토큰·로그아웃·탈퇴 API는 이번 범위에 포함하지 않습니다. DB의 refresh_token 필드는 아직 사용하지 않습니다. 자체 가입·로그인 및 확정된 탈퇴 정책은 [자체 인증 명세](local-auth-api.md)를 참고하세요.
+물듦 액세스 토큰은 기본 3,600초이며, 로그인 응답에 refreshToken과 refreshExpiresIn(기본 14일)이 추가됩니다. 계정당 최신 갱신 세션 1개를 유지하고 POST /api/auth/refresh 및 /api/auth/logout을 제공합니다. [로그인 유지·프론트 변경사항](refresh-token-api.md)과 [회원탈퇴](withdrawal-api.md)를 함께 참고하세요.
 
 ## 요청 및 응답
 
@@ -16,7 +16,7 @@
 
 | API | 인증 | 본문 | 결과 |
 | --- | --- | --- | --- |
-| POST /api/auth/kakao | 불필요 | kakaoAccessToken: 필수 문자열, 1~4096자, 공백만 불가 | accessToken, tokenType, expiresIn(초), needsNickname |
+| POST /api/auth/kakao | 불필요 | kakaoAccessToken: 필수 문자열, 1~4096자, 공백만 불가 | accessToken, tokenType, expiresIn(초), needsNickname, refreshToken, refreshExpiresIn(초) |
 | GET /api/users/me | 물듦 Bearer JWT | 없음 | userId, nickname, verifiedDayCount, colorCount, needsNickname |
 | PATCH /api/users/me/nickname | 물듦 Bearer JWT | nickname: 필수 문자열, 2~10자, 앞뒤 공백 불가 | 내 정보와 동일 |
 
@@ -29,7 +29,7 @@
 첫 가입 성공(HTTP 200):
 
 ```json
-{"isSuccess":true,"code":"COMMON200","message":"요청에 성공했습니다.","result":{"accessToken":"물듦 JWT","tokenType":"Bearer","expiresIn":3600,"needsNickname":true}}
+{"isSuccess":true,"code":"COMMON200","message":"요청에 성공했습니다.","result":{"accessToken":"물듦 JWT","tokenType":"Bearer","expiresIn":3600,"needsNickname":true,"refreshToken":"1.example-refresh-token","refreshExpiresIn":1209600}}
 ```
 
 닉네임 설정 요청:
@@ -95,3 +95,6 @@ HAVING COUNT(*) > 1;
 `/health`, `/swagger-ui.html`, `/swagger-ui/**`, `/v3/api-docs/**`는 인증 없이 열립니다. 신규 기능 API는 기본적으로 물듦 JWT와 닉네임 설정이 필요하므로 담당자와 테스트 시 이를 맞춰 주세요.
 
 기능명세(A103~A105), 기존 엔티티, 제공된 ERD 완성본을 기준으로 구현했습니다. Figma 화면은 직접 확인하지 못했습니다. 노션 페이지 작성은 사용자 요청에 따라 최종 단계에서 진행합니다.
+
+
+토큰 응답의 기존 예시에 더해 `result.refreshToken`(String)과 `result.refreshExpiresIn`(Number, 초)을 함께 저장합니다. 카카오 SDK 토큰이 아닌 물듦 리프레시 토큰으로 갱신합니다. 상세 요청·응답·오류는 [갱신 API](refresh-token-api.md)를 기준으로 확인하세요.

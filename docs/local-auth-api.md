@@ -112,7 +112,7 @@
 | colorCount | Integer(int64) | 도감의 중복 제외 색 개수 | 0 |
 | needsNickname | Boolean | true면 닉네임 설정으로 이동 | false |
 
-앱 시작 시 저장된 토큰으로 조회하고, 200이면 needsNickname에 따라 홈/설정으로 이동합니다. 401이면 토큰을 삭제하고 로그인 화면으로 이동합니다. 토큰 갱신 API는 현재 제공하지 않습니다.
+앱 시작 시 저장된 액세스 토큰으로 조회하고 200이면 needsNickname에 따라 홈/설정으로 이동합니다. 401이면 먼저 POST /api/auth/refresh로 갱신한 뒤 내 정보를 재조회합니다. 갱신도 REFRESH401이면 두 토큰을 삭제하고 로그인 화면으로 이동합니다.
 
 ## 오류 계약
 
@@ -149,3 +149,8 @@
 - 닉네임 편집은 제공하지 않습니다. PATCH /api/users/me/nickname은 기존 카카오 최초 설정에만 사용합니다.
 - 통합 테스트는 실제 Spring Security/JWT/BCrypt/H2를 사용합니다. 실제 RDS 및 모바일 연결은 후속 검증입니다.
 - 서버 제출 가이드의 Header/Path/Query/Body·자료형·필수 여부·성공/오류 규격을 이 문서와 Swagger에 기재합니다. 노션 작성·게시와 배포 확인은 별도입니다.
+
+
+## 로그인 유지 추가 필드
+
+자체 가입·로그인 성공 응답에 `result.refreshToken`(String)과 `result.refreshExpiresIn`(Number, 기본 1209600초)이 추가됩니다. 기존 필드는 유지합니다. POST /api/auth/refresh로 토큰 쌍을 교체하고 POST /api/auth/logout으로 갱신 세션을 폐기합니다. 두 API에는 Authorization 헤더를 넣지 않습니다. [요청·응답·오류·프론트 인터셉터 변경사항](refresh-token-api.md)을 참고하세요.

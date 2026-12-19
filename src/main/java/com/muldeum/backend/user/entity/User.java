@@ -45,6 +45,18 @@ public class User extends BaseTimeEntity {
     @Column(name = "refresh_token", length = 512)
     private String refreshToken;
 
+    @Column(name = "refresh_token_expires_at")
+    private java.time.Instant refreshTokenExpiresAt;
+
+    public java.time.Instant getRefreshTokenExpiresAt() { return refreshTokenExpiresAt; }
+
+    public void replaceRefreshToken(String hash, java.time.Instant expiresAt) {
+        this.refreshToken = hash;
+        this.refreshTokenExpiresAt = expiresAt;
+    }
+
+    public void clearRefreshToken() { replaceRefreshToken(null, null); }
+
     @Column(name = "fcm_token", length = 512)
     private String fcmToken;
 
@@ -53,7 +65,7 @@ public class User extends BaseTimeEntity {
 
     public boolean isWithdrawalRequested() { return withdrawalRequested; }
 
-    public void requestWithdrawal() { this.withdrawalRequested = true; }
+    public void requestWithdrawal() { this.withdrawalRequested = true; clearRefreshToken(); }
 
     public void requireActive() {
         if (withdrawalRequested) {
