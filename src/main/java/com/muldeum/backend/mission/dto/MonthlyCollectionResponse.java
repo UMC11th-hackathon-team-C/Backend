@@ -14,6 +14,8 @@ public record MonthlyCollectionResponse(
             String colorName,
             String hexCode,
             boolean hasPhoto,
-            boolean isToday) {
+            boolean isToday,
+            boolean isVerified,
+            String sourceType) {
     }
 }

@@ -68,6 +68,40 @@ public class UserColor {
     protected UserColor() {
     }
 
+    // 사진 인증으로 도감에 처음 색을 획득할 때 생성
+    public static UserColor verified(User user, Color color, String representativePhotoUrl) {
+        UserColor userColor = new UserColor();
+        userColor.user = user;
+        userColor.color = color;
+        userColor.acquireType = AcquireType.VERIFIED;
+        userColor.verifyCount = 1;
+        userColor.representativePhotoUrl = representativePhotoUrl;
+        return userColor;
+    }
+
+    // 색 조합으로 도감에 새 색을 등록할 때 생성 (인증 횟수는 0으로 시작)
+    public static UserColor mixed(User user, Color color, Color parentColor1, Color parentColor2) {
+        UserColor userColor = new UserColor();
+        userColor.user = user;
+        userColor.color = color;
+        userColor.acquireType = AcquireType.MIXED;
+        userColor.verifyCount = 0;
+        userColor.parentColor1 = parentColor1;
+        userColor.parentColor2 = parentColor2;
+        return userColor;
+    }
+
+    // 이미 보유한 색을 다시 인증했을 때 누적 횟수 증가 및 대표 사진 갱신
+    public void recordVerification(String photoKey) {
+        this.verifyCount += 1;
+        this.representativePhotoUrl = photoKey;
+    }
+
+    // 대표 사진이 삭제되었을 때 다른 인증 사진(또는 null)으로 교체
+    public void updateRepresentativePhotoUrl(String photoKey) {
+        this.representativePhotoUrl = photoKey;
+    }
+
     public Long getId() {
         return id;
     }

@@ -34,7 +34,7 @@ public class MissionController {
         this.missionService = missionService;
     }
 
-    @Operation(summary = "촬영 화면용 오늘의 색 조회 (C101)", description = "카메라 촬영 진입 시 상단에 표시할 오늘의 미션 색상과 인증 완료 여부를 조회합니다.")
+    @Operation(summary = "홈·촬영 화면용 오늘의 색 조회 (B101·C101)", description = "오늘의 미션 색상과 인증 완료 여부, 내일의 예약 색상을 조회합니다. 오늘 배정된 미션이 없으면 기본 12색 중 하나를 자동 배정합니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "오늘의 색 조회 성공", content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
                     {
@@ -43,11 +43,13 @@ public class MissionController {
                       "message": "요청에 성공했습니다.",
                       "result": {
                         "missionId": 101,
-                        "missionDate": "2026-12-17",
+                        "missionDate": "2026-12-18",
                         "colorId": 1,
                         "colorName": "빨강",
                         "hexCode": "#FFA8A0",
-                        "isVerified": false
+                        "isVerified": false,
+                        "sourceType": "RANDOM",
+                        "tomorrowColor": null
                       }
                     }
                     """))),
@@ -59,7 +61,7 @@ public class MissionController {
         return ApiResponse.onSuccess(missionService.getTodayMission(extractUserId(jwt)));
     }
 
-    @Operation(summary = "카메라 사진 색상 인증 Mock (C102~C104)", description = "JPEG/PNG 파일을 검증한 뒤 mockSuccess에 따라 고정된 판정 예시를 반환합니다. 실제 S3 저장·Rekognition 분석·DB 인증 처리는 아직 수행하지 않습니다. 파일당 최대 10MiB, 최대 2천만 픽셀이며 multipart 전체 요청도 10MiB 제한을 받습니다.")
+    @Operation(summary = "카메라 사진 색상 인증 (C102~C104)", description = "JPEG/PNG 파일을 검증한 뒤 대표색 5개를 추출해 오늘의 색과 대조합니다. 인증 성공 시에만 S3에 저장하고 도감에 반영합니다. 파일당 최대 5MiB, 최대 2천만 픽셀 제한을 받습니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "색상 분석 완료 (isVerified 값으로 성공/실패 분기)", content = @Content(mediaType = "application/json", examples = {
                     @ExampleObject(name = "인증 성공", value = """
@@ -70,10 +72,11 @@ public class MissionController {
                               "result": {
                                 "isVerified": true,
                                 "targetColor": { "name": "빨강", "hexCode": "#FFA8A0" },
-                                "representativeColors": ["#8C7A6B", "#FFA8A0", "#F5EFE6", "#4A5568", "#D6C7B2"],
+                                "representativeColors": ["#8C7A6B", "#D32F2F", "#F5EFE6", "#4A5568", "#D6C7B2"],
                                 "matchedIndex": 2,
                                 "similarityScore": 94.5,
-                                "photoUrl": "https://muldeum-bucket.s3.ap-southeast-2.amazonaws.com/missions/1/today.jpg"
+                                "photoUrl": "https://gccloud-3rd-11-344381301770-us-east-1-an.s3.us-east-1.amazonaws.com/missions/1/101.jpg?X-Amz-Signature=...",
+                                "userColorId": 1
                               }
                             }
                             """),
@@ -88,21 +91,23 @@ public class MissionController {
                                 "representativeColors": ["#7D7D82", "#A8A8AD", "#D1D1D6", "#48484A", "#AEAEB2"],
                                 "matchedIndex": null,
                                 "similarityScore": 31.2,
-                                "photoUrl": null
+                                "photoUrl": null,
+                                "userColorId": null
                               }
                             }
                             """)
             })),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "COMMON400 빈 파일 또는 잘못된 이미지 형식"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "COMMON401 인증 필요"),
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "413", description = "COMMON413 10MB 용량 초과")
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "MISSION409 오늘 이미 색상 인증 완료"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "413", description = "COMMON413 5MB 용량 초과")
     })
     @PostMapping(value = "/today/verify", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<MissionVerifyResponse> verifyTodayMission(
             @AuthenticationPrincipal Jwt jwt,
-            @Parameter(description = "실제 JPEG/PNG 파일 (최대 10MiB·2천만 픽셀). MIME과 실제 형식이 일치해야 함", required = true) @RequestPart("image") MultipartFile image,
-            @Parameter(description = "Mock 테스트용 스위치 (true: 성공 응답, false: 실패 응답)") @RequestParam(name = "mockSuccess", defaultValue = "true") boolean mockSuccess) {
-        return ApiResponse.onSuccess(missionService.verifyTodayPhoto(extractUserId(jwt), image, mockSuccess));
+            @Parameter(description = "실제 JPEG/PNG 파일 (최대 5MiB·2천만 픽셀). MIME과 실제 형식이 일치해야 함", required = true) @RequestPart("image") MultipartFile image,
+            @Parameter(hidden = true) @RequestParam(name = "mockSuccess", required = false) String ignoredMockSuccess) {
+        return ApiResponse.onSuccess(missionService.verifyTodayPhoto(extractUserId(jwt), image));
     }
 
     private Long extractUserId(Jwt jwt) {

@@ -1,14 +1,13 @@
-
 # 물듦 Backend
 
 오늘의 색을 일상에서 찾아 사진으로 인증하고, 도감에 모은 색을 조합해 내일의 색을 만드는 모바일 앱 **물듦**의 백엔드 저장소입니다.
 
 ## 팀원 소개
 
-| 이름 | 담당 기능 |
-| --- | --- |
+| 이름 | 담당 기능                                                   |
+| ---- | ----------------------------------------------------------- |
 | 진저 | SSO·자체 로그인/회원가입, 마이페이지, 클라우드 인프라(AWS) |
-| 환 | 카메라·색상 API(핵심 기능) |
+| 환   | 카메라·색상 API(핵심 기능)                                 |
 
 ## 기술 스택
 
@@ -51,15 +50,14 @@ export KAKAO_APP_ID=1698090 # 물듦의 숫자 앱 ID. 다른 앱을 사용하�
 
 ## 실행 프로필 및 AWS 연동
 
-| 프로필 | 데이터베이스 | 미션·컬렉션·컬러 도감 | 용도 |
-| --- | --- | --- | --- |
-| `local` (기본) | H2 인메모리 | 현재 Mock 응답 | 로컬 개발 및 API 테스트 |
-| `mysql` | MySQL(EC2에서는 RDS) | 현재 Mock 응답 | MySQL 연결 개발 및 EC2 배포 |
+| 프로필           | 데이터베이스         | AWS 연동 기본값 (`app.aws.enabled`)        | 용도                             |
+| ---------------- | -------------------- | -------------------------------------------- | -------------------------------- |
+| `local` (기본) | H2 인메모리          | `false` (로컬 이미지 분석 + 가상 저장소)   | 로컬 개발 및 API 테스트          |
+| `mysql`        | MySQL(EC2에서는 RDS) | `true` (EC2 IAM Role 기반 S3·Rekognition) | MySQL 연결 개발 및 EC2 운영 배포 |
 
-- `local`·`mysql`은 데이터베이스 설정을 구분합니다. 프로필을 `mysql`로 바꾸어도 카메라·컬러 API가 실제 AWS 처리로 전환되지는 않습니다.
-- 현재 `main`에는 회원가입·로그인·프로필 API가 실제 DB와 연동되어 있으며, 미션·컬렉션·컬러 도감 API는 Swagger 명세 및 Mock 응답 기준으로 배포되어 있습니다.
-- 실제 S3 저장·삭제, Rekognition 분석 및 미션·도감 DB 반영은 후속 구현입니다. EC2에서 CLI로 확인한 AWS 권한과 앱 코드의 실제 AWS 연동 완료는 구분합니다.
-- AWS 연동 구현 시 EC2에서는 리전 `us-east-1`과 기존 EC2 IAM Role을 SDK 기본 인증으로 사용합니다. 코드나 환경변수 파일에 EC2 역할의 AWS Access Key / Secret Key를 복사하지 않습니다. 로컬 PC의 실제 AWS 호출에는 별도로 승인된 개발자 인증이 필요합니다.
+- `local`·`mysql`은 데이터베이스 설정을 구분하며, AWS 실제 호출 여부는 `AWS_ENABLED`(`app.aws.enabled`) 환경변수로 독립 제어합니다. 로컬 PC에서 `mysql` 프로필로 DB만 테스트할 때는 `AWS_ENABLED=false`로 설정할 수 있습니다.
+- EC2 운영 환경에서는 리전 `us-east-1`, 버킷 `gccloud-3rd-11-344381301770-us-east-1-an`과 EC2에 연결된 IAM Role을 SDK 기본 인증(`DefaultCredentialsProvider`)으로 사용합니다. 코드나 환경변수 파일에 AWS Access Key / Secret Key를 작성하지 않습니다.
+- S3 버킷은 비공개 상태를 유지하며, 인증 사진 조회 응답에는 60분간 유효한 Presigned GET URL이 반환됩니다.
 
 ## 패키지 구조
 
@@ -86,6 +84,7 @@ com.muldeum.backend
 - [기능 명세서](https://app.notion.com/p/c11c3afd86d782d48c72014b8c4d3d03)
 - [ERDCloud 데이터베이스 설계](https://www.erdcloud.com/d/WkvWM8oRPzqJAbeJJ)
 - [프론트엔드 저장소](https://github.com/UMC11th-hackathon-team-C/Frontend)
+- [미션·컬렉션·컬러 도감 API 명세](docs/mission-color-api.md)
 
 ## 브랜치 운영
 
