@@ -28,9 +28,27 @@ jobs:
           java-version: '17'
           cache: maven
 
-      - name: Build executable JAR
+      - name: Prepare Maven wrapper
+        env:
+          MVNW_VERBOSE: "true"
         run: |
           chmod +x mvnw
+          for attempt in 1 2 3; do
+            if ./mvnw -B -ntp --version; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Maven bootstrap failed after 3 attempts; see download logs above."
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
+
+      - name: Build executable JAR
+        env:
+          SPRING_PROFILES_ACTIVE: local
+          AWS_ENABLED: "false"
+        run: |
           ./mvnw -B -ntp clean verify
           mkdir -p bundle
           cp target/backend-0.1.0-SNAPSHOT.jar bundle/app.jar
