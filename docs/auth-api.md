@@ -8,7 +8,7 @@
 4. `needsNickname=true`이면 닉네임 설정, `false`이면 홈으로 이동합니다. 닉네임 미설정 회원은 내 정보와 최초 닉네임 설정 외의 서비스 API에 접근할 수 없습니다.
 5. 앱 재실행 시 저장된 물듦 토큰으로 `GET /api/users/me`를 호출합니다. 200이면 위 분기를 따르고, 401이면 토큰을 삭제하고 카카오 로그인으로 돌아갑니다.
 
-현재 물듦 토큰 유효기간은 기본 3,600초입니다. 리프레시 토큰·로그아웃·탈퇴 API는 이번 범위에 포함하지 않습니다. DB의 refresh_token 필드는 아직 사용하지 않습니다. 자체 가입·로그인 및 확정된 탈퇴 정책은 [자체 인증 명세](local-auth-api.md)를 참고하세요.
+물듦 액세스 토큰은 기본 3,600초이며, 로그인 응답에 refreshToken과 refreshExpiresIn(기본 14일)이 추가됩니다. 계정당 최신 갱신 세션 1개를 유지하고 POST /api/auth/refresh 및 /api/auth/logout을 제공합니다. [로그인 유지·프론트 변경사항](refresh-token-api.md)과 [회원탈퇴](withdrawal-api.md)를 함께 참고하세요.
 
 ## 요청 및 응답
 
@@ -95,3 +95,6 @@ HAVING COUNT(*) > 1;
 `/health`, `/swagger-ui.html`, `/swagger-ui/**`, `/v3/api-docs/**`는 인증 없이 열립니다. 신규 기능 API는 기본적으로 물듦 JWT와 닉네임 설정이 필요하므로 담당자와 테스트 시 이를 맞춰 주세요.
 
 기능명세(A103~A105), 기존 엔티티, 제공된 ERD 완성본을 기준으로 구현했습니다. Figma 화면은 직접 확인하지 못했습니다. 노션 페이지 작성은 사용자 요청에 따라 최종 단계에서 진행합니다.
+
+
+토큰 응답의 기존 예시에 더해 `result.refreshToken`(String)과 `result.refreshExpiresIn`(Number, 초)을 함께 저장합니다. 카카오 SDK 토큰이 아닌 물듦 리프레시 토큰으로 갱신합니다. 상세 요청·응답·오류는 [갱신 API](refresh-token-api.md)를 기준으로 확인하세요.

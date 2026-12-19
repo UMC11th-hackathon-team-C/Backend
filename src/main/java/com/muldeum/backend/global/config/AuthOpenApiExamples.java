@@ -19,7 +19,8 @@ public class AuthOpenApiExamples {
         return api -> {
             Operation login = api.getPaths().get("/api/auth/kakao").getPost();
             Map<String, Object> loginResult = Map.of("accessToken", "eyJ...물듦_JWT",
-                    "tokenType", "Bearer", "expiresIn", 3600, "needsNickname", true);
+                    "tokenType", "Bearer", "expiresIn", 3600, "needsNickname", true,
+                    "refreshToken", "1.example-refresh-token", "refreshExpiresIn", 1209600);
             example(login, "200", "첫 가입", envelope(true, "COMMON200", "요청에 성공했습니다.", loginResult));
             error(login, ErrorCode.INVALID_INPUT_VALUE);
             error(login, ErrorCode.INVALID_KAKAO_TOKEN);
@@ -36,6 +37,13 @@ public class AuthOpenApiExamples {
             example(localLogin, "200", "로그인 성공", envelope(true, "COMMON200", "요청에 성공했습니다.", localResult));
             error(localLogin, ErrorCode.INVALID_INPUT_VALUE);
             error(localLogin, ErrorCode.INVALID_LOCAL_CREDENTIALS);
+            Operation refresh = api.getPaths().get("/api/auth/refresh").getPost();
+            example(refresh, "200", "토큰 교체", envelope(true, "COMMON200", "요청에 성공했습니다.", localResult));
+            error(refresh, ErrorCode.INVALID_INPUT_VALUE);
+            error(refresh, ErrorCode.INVALID_REFRESH_TOKEN);
+            Operation logout = api.getPaths().get("/api/auth/logout").getPost();
+            example(logout, "200", "갱신 세션 폐기", envelope(true, "COMMON200", "요청에 성공했습니다.", Map.of("loggedOut", true)));
+            error(logout, ErrorCode.INVALID_INPUT_VALUE);
             for (String path : new String[]{"/api/auth/check-login-id", "/api/users/check-nickname"}) {
                 Operation check = api.getPaths().get(path).getGet();
                 example(check, "200", "사용 가능", envelope(true, "COMMON200", "요청에 성공했습니다.", Map.of("available", true)));

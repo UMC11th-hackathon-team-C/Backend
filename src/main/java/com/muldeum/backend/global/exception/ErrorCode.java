@@ -10,6 +10,7 @@ public enum ErrorCode {
     NOT_FOUND(HttpStatus.NOT_FOUND, "COMMON404", "요청한 리소스를 찾을 수 없습니다."),
     INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "COMMON500", "서버 내부 오류가 발생했습니다."),
     INVALID_LOCAL_CREDENTIALS(HttpStatus.UNAUTHORIZED, "LOCAL401", "아이디 또는 비밀번호가 맞지 않아요"),
+    INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "REFRESH401", "로그인 유지 기간이 만료됐거나 유효하지 않습니다. 다시 로그인해 주세요."),
     LOGIN_ID_CONFLICT(HttpStatus.CONFLICT, "AUTH409", "이미 사용 중이에요"),
     INVALID_KAKAO_TOKEN(HttpStatus.UNAUTHORIZED, "AUTH401", "카카오 인증이 유효하지 않습니다."),
     KAKAO_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AUTH503", "카카오 로그인에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."),
