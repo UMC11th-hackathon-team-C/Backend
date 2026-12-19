@@ -11,6 +11,7 @@ import com.muldeum.backend.mission.dto.MonthlyCollectionResponse;
 import com.muldeum.backend.mission.dto.PhotoDeleteResponse;
 import com.muldeum.backend.mission.dto.TodayMissionResponse;
 import com.muldeum.backend.mission.entity.DailyMission;
+import com.muldeum.backend.mission.infra.ColorAnalysisResult;
 import com.muldeum.backend.mission.infra.ColorAnalyzer;
 import com.muldeum.backend.mission.infra.DominantColor;
 import com.muldeum.backend.mission.infra.PhotoStorage;
@@ -21,6 +22,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
@@ -38,6 +40,7 @@ public class MissionService {
     private static final Logger log = LoggerFactory.getLogger(MissionService.class);
     private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
     private static final long MAX_IMAGE_PIXELS = 20_000_000L;
+    private static final int DISPLAY_COLOR_LIMIT = 5;
 
     private final MissionTxService missionTxService;
     private final ColorAnalyzer colorAnalyzer;
@@ -92,21 +95,21 @@ public class MissionService {
                 targetColor.getName(),
                 targetColor.getHexCode());
 
-        // 2) 트랜잭션 밖에서 Rekognition(Bytes) 또는 로컬 분석기로 대표색 5개 추출
-        List<DominantColor> dominantColors = colorAnalyzer.extractDominantColors(validatedImage.bytes());
-        List<String> representativeHexes = dominantColors.stream()
-                .map(DominantColor::hexCode)
-                .toList();
+        // 2) 트랜잭션 밖에서 Rekognition(Bytes) 또는 로컬 분석기로 전체·전경 대표색 추출
+        ColorAnalysisResult analysis = colorAnalyzer.analyze(validatedImage.bytes());
 
-        // 3) 현실 사물 기준 HSV 범위 및 최소 픽셀 비율 판정
+        // 3) 현실 사물 기준 HSV 범위 및 최소 픽셀 비율 합산 판정 (전체 OR 전경)
         ColorSimilarityMatcher.MatchResult match = colorSimilarityMatcher.evaluate(
-                targetColor.getHexCode(), dominantColors);
+                targetColor.getHexCode(), analysis);
+
+        // 프론트 응답은 기존 계약대로 최대 5개 대표색 유지 (6~10위·전경 매칭 시 마지막 슬롯에 배치)
+        DisplayedColors displayed = buildDisplayedColors(analysis.dominantColors(), match);
 
         if (!match.verified()) {
             return new MissionVerifyResponse(
                     false,
                     targetDto,
-                    representativeHexes,
+                    displayed.representativeColors(),
                     null,
                     match.similarityScore(),
                     null,
@@ -139,8 +142,8 @@ public class MissionService {
         return new MissionVerifyResponse(
                 true,
                 targetDto,
-                representativeHexes,
-                match.matchedIndex(),
+                displayed.representativeColors(),
+                displayed.matchedIndex(),
                 match.similarityScore(),
                 resolvedUrl,
                 userColorId);
@@ -268,6 +271,51 @@ public class MissionService {
         } catch (IOException | IllegalArgumentException e) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
+    }
+
+    private DisplayedColors buildDisplayedColors(
+            List<DominantColor> dominantColors,
+            ColorSimilarityMatcher.MatchResult match) {
+        List<String> topColors = new ArrayList<>();
+        if (dominantColors != null) {
+            dominantColors.stream()
+                    .limit(DISPLAY_COLOR_LIMIT)
+                    .map(DominantColor::hexCode)
+                    .forEach(topColors::add);
+        }
+
+        if (!match.verified()) {
+            return new DisplayedColors(List.copyOf(topColors), null);
+        }
+
+        // 전체 대표색 상위 5개 안에서 이미 매칭된 경우 그대로 유지
+        Integer idx = match.matchedIndex();
+        if (!match.matchedFromForeground() && idx != null && idx >= 1 && idx <= topColors.size()) {
+            return new DisplayedColors(List.copyOf(topColors), idx);
+        }
+
+        // 6~10위 또는 전경(Foreground)에서만 매칭된 경우: 상위 5개 내 동일 HEX가 있으면 재사용, 없으면 마지막 슬롯에 배치
+        String matchedHex = match.matchedHexCode();
+        if (matchedHex == null || matchedHex.isBlank()) {
+            return new DisplayedColors(List.copyOf(topColors), topColors.isEmpty() ? null : 1);
+        }
+
+        for (int i = 0; i < topColors.size(); i++) {
+            if (matchedHex.equalsIgnoreCase(topColors.get(i))) {
+                return new DisplayedColors(List.copyOf(topColors), i + 1);
+            }
+        }
+
+        if (topColors.size() >= DISPLAY_COLOR_LIMIT) {
+            topColors.set(DISPLAY_COLOR_LIMIT - 1, matchedHex);
+            return new DisplayedColors(List.copyOf(topColors), DISPLAY_COLOR_LIMIT);
+        }
+
+        topColors.add(matchedHex);
+        return new DisplayedColors(List.copyOf(topColors), topColors.size());
+    }
+
+    private record DisplayedColors(List<String> representativeColors, Integer matchedIndex) {
     }
 
     private record ValidatedImage(byte[] bytes, String normalizedContentType) {

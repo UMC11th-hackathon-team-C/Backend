@@ -1,32 +1,61 @@
 package com.muldeum.backend.mission.domain;
 
 import com.muldeum.backend.color.domain.DefaultColorPalette;
+import com.muldeum.backend.mission.infra.ColorAnalysisResult;
 import com.muldeum.backend.mission.infra.DominantColor;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-// 추출된 대표색 5개와 목표 색의 '현실 사물 기준 HSV 범위'를 대조해 인증 성공 여부를 판정
+// 추출된 전체·전경(Foreground) 대표색과 목표 색의 '현실 사물 기준 HSV 범위'를 합산 대조해 인증 성공 여부를 판정
 @Component
 public class ColorSimilarityMatcher {
 
     private final double minPixelPercent;
 
     public ColorSimilarityMatcher(
-            @Value("${app.rekognition.min-pixel-percent:5.0}") double minPixelPercent) {
+            @Value("${app.rekognition.min-pixel-percent:2.0}") double minPixelPercent) {
         this.minPixelPercent = minPixelPercent;
     }
 
     public MatchResult evaluate(String targetHexCode, List<DominantColor> dominantColors) {
-        if (dominantColors == null || dominantColors.isEmpty()) {
-            return new MatchResult(false, null, 0.0, null);
-        }
+        return evaluate(targetHexCode, new ColorAnalysisResult(dominantColors, List.of()));
+    }
 
+    public MatchResult evaluate(String targetHexCode, ColorAnalysisResult analysis) {
+        if (analysis == null) {
+            return new MatchResult(false, null, 0.0, null, false);
+        }
         DefaultColorPalette palette = DefaultColorPalette.findByHexCode(targetHexCode).orElse(null);
         if (palette == null) {
-            return new MatchResult(false, null, 0.0, null);
+            return new MatchResult(false, null, 0.0, null, false);
         }
 
+        // 1차: 전체 대표색(최대 10개) 기준 동일 목표색 HSV 범위 픽셀 비율 합산 판정
+        MatchResult dominantResult = evaluateList(palette, analysis.dominantColors(), false);
+        if (dominantResult.verified()) {
+            return dominantResult;
+        }
+
+        // 2차: 배경이 복잡한 사진을 위해 AI 분리 전경(Foreground) 대표색 기준 합산 판정
+        MatchResult foregroundResult = evaluateList(palette, analysis.foregroundColors(), true);
+        if (foregroundResult.verified()) {
+            return foregroundResult;
+        }
+
+        double bestFailScore = Math.max(dominantResult.similarityScore(), foregroundResult.similarityScore());
+        return new MatchResult(false, null, roundOneDecimal(bestFailScore), null, false);
+    }
+
+    private MatchResult evaluateList(
+            DefaultColorPalette palette,
+            List<DominantColor> colors,
+            boolean fromForeground) {
+        if (colors == null || colors.isEmpty()) {
+            return new MatchResult(false, null, 0.0, null, fromForeground);
+        }
+
+        double matchedPercentSum = 0.0;
         Integer bestMatchedIndex = null;
         double bestMatchedScore = -1.0;
         double bestMatchedPercent = -1.0;
@@ -34,23 +63,26 @@ public class ColorSimilarityMatcher {
 
         double bestFailedScore = 0.0;
 
-        for (int i = 0; i < dominantColors.size(); i++) {
-            DominantColor dominant = dominantColors.get(i);
+        for (int i = 0; i < colors.size(); i++) {
+            DominantColor dominant = colors.get(i);
+            if (dominant == null) {
+                continue;
+            }
             double[] hsv = rgbToHsv(dominant.red(), dominant.green(), dominant.blue());
             double h = hsv[0];
             double s = hsv[1];
             double v = hsv[2];
 
-            boolean meetsPixelThreshold = dominant.pixelPercent() >= minPixelPercent;
-            boolean colorMatches = matchesPalette(palette, h, s, v);
+            if (matchesPalette(palette, h, s, v)) {
+                double percent = Math.max(0.0, dominant.pixelPercent());
+                matchedPercentSum += percent;
 
-            if (meetsPixelThreshold && colorMatches) {
                 double score = calculatePassScore(palette, h, s, v);
                 if (score > bestMatchedScore
-                        || (score == bestMatchedScore && dominant.pixelPercent() > bestMatchedPercent)) {
+                        || (score == bestMatchedScore && percent > bestMatchedPercent)) {
                     bestMatchedScore = score;
-                    bestMatchedPercent = dominant.pixelPercent();
-                    bestMatchedIndex = i + 1; // 프론트 표시용 1-based 인덱스 ("두 번째 색...")
+                    bestMatchedPercent = percent;
+                    bestMatchedIndex = fromForeground ? null : (i + 1);
                     bestMatchedHex = dominant.hexCode();
                 }
             } else {
@@ -61,10 +93,21 @@ public class ColorSimilarityMatcher {
             }
         }
 
-        if (bestMatchedIndex != null) {
-            return new MatchResult(true, bestMatchedIndex, roundOneDecimal(bestMatchedScore), bestMatchedHex);
+        // 동일 목표색 HSV 범위를 만족하는 대표색들의 합산 비중이 minPixelPercent 이상이면 통과
+        if (bestMatchedHex != null && matchedPercentSum >= minPixelPercent) {
+            return new MatchResult(
+                    true,
+                    bestMatchedIndex,
+                    roundOneDecimal(bestMatchedScore),
+                    bestMatchedHex,
+                    fromForeground);
         }
-        return new MatchResult(false, null, roundOneDecimal(bestFailedScore), null);
+
+        // 색상은 맞았으나 합산 비중이 부족한 경우에도 실패 점수를 69.9 이하로 일관되게 계산
+        double failScore = bestMatchedHex != null
+                ? Math.max(bestFailedScore, Math.min(69.5, (matchedPercentSum / Math.max(0.1, minPixelPercent)) * 69.0))
+                : bestFailedScore;
+        return new MatchResult(false, null, roundOneDecimal(failScore), null, fromForeground);
     }
 
     private boolean matchesPalette(DefaultColorPalette palette, double h, double s, double v) {
@@ -158,6 +201,7 @@ public class ColorSimilarityMatcher {
             boolean verified,
             Integer matchedIndex,
             double similarityScore,
-            String matchedHexCode) {
+            String matchedHexCode,
+            boolean matchedFromForeground) {
     }
 }
