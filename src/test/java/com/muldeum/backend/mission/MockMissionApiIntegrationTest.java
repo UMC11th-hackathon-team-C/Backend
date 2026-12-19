@@ -279,4 +279,38 @@ class MockMissionApiIntegrationTest {
                 .andExpect(jsonPath("$.paths['/api/missions/today/verify'].post.responses['409']").exists())
                 .andExpect(jsonPath("$.paths['/api/missions/today/verify'].post.responses['413']").exists());
     }
+
+    @Test
+    void centerForegroundSubjectPassesAndKeepsRepresentativeColorsWithinFive() throws Exception {
+        String todayJson = mvc.perform(get("/api/missions/today").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String targetHex = mapper.readTree(todayJson).path("result").path("hexCode").asText();
+        String bgHex = "#8E8E96".equalsIgnoreCase(targetHex) ? "#1E3A8A" : "#222222";
+
+        // 100x100 배경 위에 중앙 20x20(전체 4% 미만, 중앙 50% 가이드 내 16%) 목표 색 사물 배치
+        BufferedImage img = new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setColor(new java.awt.Color(Integer.parseInt(bgHex.substring(1), 16)));
+        g.fillRect(0, 0, 100, 100);
+        g.setColor(new java.awt.Color(Integer.parseInt(targetHex.substring(1), 16)));
+        g.fillRect(40, 40, 20, 20);
+        g.dispose();
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(img, "png", bytes);
+
+        var file = new MockMultipartFile("image", "center-subject.png", "image/png", bytes.toByteArray());
+        String verifyJson = mvc.perform(multipart("/api/missions/today/verify").file(file)
+                        .header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.isVerified").value(true))
+                .andExpect(jsonPath("$.result.matchedIndex").isNumber())
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode result = mapper.readTree(verifyJson).path("result");
+        int colorCount = result.path("representativeColors").size();
+        int matchedIndex = result.path("matchedIndex").asInt();
+        assertThat(colorCount).isBetween(1, 5);
+        assertThat(matchedIndex).isBetween(1, colorCount);
+    }
 }

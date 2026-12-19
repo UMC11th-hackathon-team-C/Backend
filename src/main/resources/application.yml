@@ -22,8 +22,8 @@ app:
       bucket: ${AWS_S3_BUCKET:gccloud-3rd-11-344381301770-us-east-1-an}
       presign-minutes: ${AWS_S3_PRESIGN_MINUTES:60}
   rekognition:
-    max-dominant-colors: ${REKOGNITION_MAX_COLORS:5}
-    min-pixel-percent: ${REKOGNITION_MIN_PIXEL_PERCENT:5.0}
+    max-dominant-colors: ${REKOGNITION_MAX_COLORS:10}
+    min-pixel-percent: ${REKOGNITION_MIN_PIXEL_PERCENT:2.0}
 
 ---
 # 1. 로컬 단독 검증용 프로필 (MySQL 문법 호환 인메모리 DB)

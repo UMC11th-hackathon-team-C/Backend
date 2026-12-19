@@ -1,0 +1,46 @@
+name: PR CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Build and test (Java 17)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SPRING_PROFILES_ACTIVE: local
+      AWS_ENABLED: "false"
+    steps:
+      - name: Check out PR merge commit
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Build and test
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp clean verify
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-pr-${{ github.event.pull_request.number }}
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+          retention-days: 7
