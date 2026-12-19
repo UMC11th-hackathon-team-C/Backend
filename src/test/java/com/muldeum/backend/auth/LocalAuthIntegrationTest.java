@@ -112,7 +112,7 @@ class LocalAuthIntegrationTest {
         mvc.perform(get("/api/users/check-nickname").param("nickname", " 앞공백"))
                 .andExpect(status().isBadRequest());
         for (String invalid : List.of(body("abc", "Example1234!", "진저"),
-                body("a".repeat(51), "Example1234!", "진저"), body("ginger", "12345678", "진저"),
+                body("a".repeat(21), "Example1234!", "진저"), body("ginger", "12345678", "진저"),
                 body("ginger", "abcdefgh", "진저"), body("ginger", "한글Ab12345", "진저"),
                 body("ginger", "Ab1     ", "진저"), body("ginger", "Ab1" + "x".repeat(62), "진저"),
                 body("ginger", "Ab123456", "진"), "{}", "{")) {
@@ -121,11 +121,41 @@ class LocalAuthIntegrationTest {
         }
         assertThat(users.count()).isZero();
         mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
-                        .content(body("a".repeat(50), "Ab1" + "x".repeat(61), "열글자닉네임테스트요")))
+                        .content(body("a".repeat(20), "Ab1" + "x".repeat(61), "열글자닉네임테스트요")))
                 .andExpect(status().isCreated());
         mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                         .content(body("abcd", "Ab123456", "최소")))
                 .andExpect(status().isCreated());
+    }
+
+    @Test
+    void signupAndAvailabilityRejectIdsOutsideNewPolicy() throws Exception {
+        for (String id : List.of("abc", "a".repeat(21), "test_user", "test-user", "test user", "한글아이디")) {
+            mvc.perform(get("/api/auth/check-login-id").param("loginId", id))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
+            mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                            .content(body(id, "Example1234!", "테스트")))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
+        }
+        for (String id : List.of("Ab12", "Ab12".repeat(5))) {
+            mvc.perform(get("/api/auth/check-login-id").param("loginId", id))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.result.available").value(true));
+        }
+        assertThat(users.count()).isZero();
+    }
+
+    @Test
+    void existingAccountsOutsideNewSignupPolicyCanStillLogin() throws Exception {
+        for (String id : List.of("hwan_mix_legacy", "legacy-user", "a".repeat(50))) {
+            User user = users.saveAndFlush(User.local(id, passwords.encode("Example1234!"), "기존회원"));
+            String response = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                            .content(body(id.toUpperCase(java.util.Locale.ROOT), "Example1234!", "기존회원")))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            String token = mapper.readTree(response).path("result").path("accessToken").asText();
+            mvc.perform(get("/api/users/me").header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.result.userId").value(user.getId()));
+            users.deleteAll();
+        }
     }
 
     @Test
