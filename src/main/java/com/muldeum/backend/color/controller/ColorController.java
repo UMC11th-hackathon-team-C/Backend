@@ -111,7 +111,7 @@ public class ColorController {
         return ApiResponse.onSuccess(colorService.previewMix(extractUserId(jwt), firstColorId, secondColorId));
     }
 
-    @Operation(summary = "색 조합 실행 및 내일의 색 예약 (E105~E107)", description = "보유한 서로 다른 두 색을 조합합니다. 조합 기회와 일 1회 제한은 항상 차감되며, saveToCollection이 true(기본값)일 때 도감에 '조합(MIXED)'으로 등록하고 내일의 색으로 예약합니다.")
+    @Operation(summary = "색 조합 실행 및 내일의 색 예약 (E105~E107)", description = "보유한 서로 다른 두 색을 조합합니다. 조합 기회와 일 1회 제한은 항상 차감되며, saveToCollection이 true(기본값)이면 내일 미션으로만 예약합니다. false이면 예약하지 않습니다. 조합 응답의 userColorId는 항상 null이며, 예약일에 사진 인증에 성공해야 도감에 MIXED로 등록됩니다. 이미 보유한 색은 중복 등록하지 않습니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "색 조합 처리 성공", content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
                     {
@@ -119,7 +119,7 @@ public class ColorController {
                       "code": "COMMON200",
                       "message": "요청에 성공했습니다.",
                       "result": {
-                        "userColorId": 13,
+                        "userColorId": null,
                         "newColor": { "colorId": 2, "name": "주황", "hexCode": "#FFC48A" },
                         "parentColor1": { "colorId": 1, "name": "빨강", "hexCode": "#FFA8A0" },
                         "parentColor2": { "colorId": 3, "name": "노랑", "hexCode": "#FFE680" },
