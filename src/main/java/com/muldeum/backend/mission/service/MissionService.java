@@ -14,6 +14,7 @@ import com.muldeum.backend.mission.entity.DailyMission;
 import com.muldeum.backend.mission.infra.ColorAnalysisResult;
 import com.muldeum.backend.mission.infra.ColorAnalyzer;
 import com.muldeum.backend.mission.infra.DominantColor;
+import com.muldeum.backend.mission.infra.LocalImageColorAnalyzer;
 import com.muldeum.backend.mission.infra.PhotoStorage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -28,6 +29,8 @@ import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -44,18 +47,38 @@ public class MissionService {
 
     private final MissionTxService missionTxService;
     private final ColorAnalyzer colorAnalyzer;
+    private final LocalImageColorAnalyzer localFallbackAnalyzer;
     private final ColorSimilarityMatcher colorSimilarityMatcher;
     private final PhotoStorage photoStorage;
     private final Clock clock;
 
+    @Autowired
     public MissionService(
             MissionTxService missionTxService,
             ColorAnalyzer colorAnalyzer,
             ColorSimilarityMatcher colorSimilarityMatcher,
             PhotoStorage photoStorage,
+            Clock clock,
+            @Value("${app.rekognition.max-dominant-colors:10}") int maxDominantColors) {
+        this(
+                missionTxService,
+                colorAnalyzer,
+                new LocalImageColorAnalyzer(maxDominantColors),
+                colorSimilarityMatcher,
+                photoStorage,
+                clock);
+    }
+
+    public MissionService(
+            MissionTxService missionTxService,
+            ColorAnalyzer colorAnalyzer,
+            LocalImageColorAnalyzer localFallbackAnalyzer,
+            ColorSimilarityMatcher colorSimilarityMatcher,
+            PhotoStorage photoStorage,
             Clock clock) {
         this.missionTxService = missionTxService;
         this.colorAnalyzer = colorAnalyzer;
+        this.localFallbackAnalyzer = localFallbackAnalyzer;
         this.colorSimilarityMatcher = colorSimilarityMatcher;
         this.photoStorage = photoStorage;
         this.clock = clock;
@@ -101,6 +124,19 @@ public class MissionService {
         // 3) 현실 사물 기준 HSV 범위 및 최소 픽셀 비율 합산 판정 (전체 OR 전경)
         ColorSimilarityMatcher.MatchResult match = colorSimilarityMatcher.evaluate(
                 targetColor.getHexCode(), analysis);
+
+        // AWS 팔레트 양자화로 오인·실패할 수 있으므로, 실패 시 원본 픽셀 기반 로컬 분석으로 1회 재검증
+        if (!match.verified() && shouldRunLocalFallback()) {
+            ColorAnalysisResult fallbackAnalysis = localFallbackAnalyzer.analyze(validatedImage.bytes());
+            ColorSimilarityMatcher.MatchResult fallbackMatch = colorSimilarityMatcher.evaluate(
+                    targetColor.getHexCode(), fallbackAnalysis);
+            if (fallbackMatch.verified()) {
+                log.info("AWS 색상 판정 실패 후 로컬 픽셀 재검증으로 통과했습니다. missionId={}, targetHex={}, matchedHex={}",
+                        todayMission.getId(), targetColor.getHexCode(), fallbackMatch.matchedHexCode());
+                analysis = fallbackAnalysis;
+                match = fallbackMatch;
+            }
+        }
 
         // 프론트 응답은 기존 계약대로 최대 5개 대표색 유지 (6~10위·전경 매칭 시 마지막 슬롯에 배치)
         DisplayedColors displayed = buildDisplayedColors(analysis.dominantColors(), match);
@@ -319,6 +355,10 @@ public class MissionService {
     }
 
     private record ValidatedImage(byte[] bytes, String normalizedContentType) {
+    }
+
+    private boolean shouldRunLocalFallback() {
+        return localFallbackAnalyzer != null && !(colorAnalyzer instanceof LocalImageColorAnalyzer);
     }
 
     private void safeDeletePhoto(String objectKey) {
