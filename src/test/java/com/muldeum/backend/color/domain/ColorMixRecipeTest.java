@@ -46,13 +46,21 @@ class ColorMixRecipeTest {
     }
 
     @Test
-    void nonOfficialPairFallsBackToUnownedPaletteColorExcludingParents() {
+    void nonOfficialPairResolvesToNavy() {
+        assertMix("주황", "노랑", "남색");
+        assertMix("파랑", "보라", "남색");
+        assertMix("파랑", "먹색", "남색");
+
+        // 남색을 이미 보유한 상태에서도 동일하게 남색으로 판정되는지 확인
         Color orange = findByName("주황");
         Color yellow = findByName("노랑");
-
-        Color result = recipe.resolveResultColor(orange, yellow, palette, Set.of(orange.getId(), yellow.getId()));
-        assertThat(result.getId()).isNotEqualTo(orange.getId());
-        assertThat(result.getId()).isNotEqualTo(yellow.getId());
+        Color navy = findByName("남색");
+        Color result = recipe.resolveResultColor(
+                orange,
+                yellow,
+                palette,
+                Set.of(orange.getId(), yellow.getId(), navy.getId()));
+        assertThat(result.getName()).isEqualTo("남색");
     }
 
     private void assertMix(String firstName, String secondName, String expectedName) {
