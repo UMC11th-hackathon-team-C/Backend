@@ -29,10 +29,6 @@ public class ColorMixRecipe {
         register(DefaultColorPalette.ORANGE, DefaultColorPalette.BLUE, DefaultColorPalette.GRAY_DARK);
         register(DefaultColorPalette.YELLOW, DefaultColorPalette.PURPLE, DefaultColorPalette.GRAY_DARK);
         register(DefaultColorPalette.SKY, DefaultColorPalette.PINK, DefaultColorPalette.GRAY_LIGHT);
-
-        // 도감 '남색' 획득 경로 보강을 위한 인접 보조 공식
-        register(DefaultColorPalette.BLUE, DefaultColorPalette.PURPLE, DefaultColorPalette.NAVY);
-        register(DefaultColorPalette.BLUE, DefaultColorPalette.GRAY_DARK, DefaultColorPalette.NAVY);
     }
 
     private void register(DefaultColorPalette a, DefaultColorPalette b, DefaultColorPalette result) {
