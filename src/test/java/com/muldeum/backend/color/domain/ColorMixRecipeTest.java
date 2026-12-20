@@ -38,11 +38,11 @@ class ColorMixRecipeTest {
         assertMix("초록", "파랑", "하늘");
         assertMix("빨강", "파랑", "보라");
         assertMix("분홍", "파랑", "보라");
-        assertMix("빨강", "회색 2", "분홍");
-        assertMix("빨강", "초록", "회색 1");
-        assertMix("주황", "파랑", "회색 1");
-        assertMix("노랑", "보라", "회색 1");
-        assertMix("하늘", "분홍", "회색 2");
+        assertMix("빨강", "회색", "분홍");
+        assertMix("빨강", "초록", "먹색");
+        assertMix("주황", "파랑", "먹색");
+        assertMix("노랑", "보라", "먹색");
+        assertMix("하늘", "분홍", "회색");
     }
 
     @Test
