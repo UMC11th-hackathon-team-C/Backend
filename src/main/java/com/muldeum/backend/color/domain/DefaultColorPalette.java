@@ -16,15 +16,15 @@ public enum DefaultColorPalette {
     NAVY("남색", "#B8A1E3", false, 244.0, 29.0, 0.16, 0.15, 1.00, 0.0),
     PURPLE("보라", "#DCC2FA", false, 287.0, 25.0, 0.12, 0.20, 1.00, 0.0),
     PINK("분홍", "#FFB4D5", false, 335.0, 24.0, 0.12, 0.30, 1.00, 0.0),
-    GRAY_DARK("회색 1", "#8E8E96", true, 0.0, 0.0, 0.22, 0.10, 0.68, 0.42),
-    GRAY_LIGHT("회색 2", "#E4E4E7", true, 0.0, 0.0, 0.18, 0.65, 0.98, 0.85);
+    GRAY_DARK("먹색", "#8E8E96", true, 0.0, 0.0, 0.22, 0.10, 0.68, 0.42),
+    GRAY_LIGHT("회색", "#E4E4E7", true, 0.0, 0.0, 0.18, 0.65, 0.98, 0.85);
 
     private final String displayName;
     private final String hexCode;
     private final boolean achromatic;
     private final double hueCenter;
     private final double hueTolerance;
-    // 유채색은 최소 채도(minSaturation), 무채색(회색 1·2)은 최대 허용 채도(maxSaturation)로 사용
+    // 유채색은 최소 채도(minSaturation), 무채색(먹색·회색)은 최대 허용 채도(maxSaturation)로 사용
     private final double saturationBound;
     private final double minValue;
     private final double maxValue;
