@@ -2,6 +2,13 @@
 
 **무채색의 일상을 물들이다.** 오늘의 색을 일상에서 찾아 사진으로 인증하고, 모은 색을 조합해 내일의 미션을 예약하는 물듦의 Spring Boot 백엔드입니다.
 
+## 팀 소개
+
+| 담당 | 구성 |
+| --- | --- |
+| Backend | 진저 — 인증·회원·AWS·CI/CD / 환 — 미션·사진 인증·컬렉션·색 조합 |
+| Frontend | 구민·리야·차밍 — Flutter ([프론트 저장소](https://github.com/UMC11th-hackathon-team-C/Frontend)) |
+
 이 문서는 현재 `main` 구현을 기준으로 실행 환경과 저장소 구조를 설명합니다. 협업 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md)를 참고하세요.
 
 ## 서버 및 API 문서
@@ -12,8 +19,9 @@
 | Swagger UI | [운영 API 문서·테스트](https://d7gtcp2pfwlq5.cloudfront.net/swagger-ui/index.html) |
 | OpenAPI JSON | [API 명세 JSON](https://d7gtcp2pfwlq5.cloudfront.net/v3/api-docs) |
 | 상태 확인 | [GET /health](https://d7gtcp2pfwlq5.cloudfront.net/health) |
+| ERD | [데이터베이스 설계](https://www.erdcloud.com/d/KaHjvkgi6nx5f4REr) |
 
-`/health`는 HTTP 200과 `{"status":"ok"}`를 반환합니다. 기본 경로 `/`에는 앱 화면을 제공하지 않습니다. Swagger는 접속한 서버 주소를 기준으로 API를 호출합니다.
+`/health`는 HTTP 200과 `{"status":"ok"}`를 반환합니다. Swagger는 접속한 서버 주소를 기준으로 API를 호출합니다.
 
 ## 기술 스택
 
@@ -73,7 +81,7 @@ export JWT_SECRET="$(openssl rand -hex 32)"
 - Swagger: `http://localhost:8080/swagger-ui/index.html`
 - 종료: 실행한 터미널에서 `Ctrl+C`
 
-로컬 분석기는 실제 이미지 픽셀을 분석하지만, 사진 저장소는 가상 구현입니다. 로컬 사진 URL은 실제 다운로드 주소가 아닙니다. H2 데이터는 앱 종료 시 사라집니다.
+`local` 프로필은 H2 인메모리 DB와 로컬 이미지 분석을 활용하는 독립 개발 환경입니다. 실제 사진 저장·조회는 AWS를 활성화한 S3 연동 환경에서 제공합니다.
 
 ### MySQL 연결로 개발하기
 
@@ -115,7 +123,7 @@ DB만 연결해서 개발할 때는 `AWS_ENABLED=false`를 명시합니다. 두 
 | `AWS_S3_PRESIGN_MINUTES` | 사진 조회 URL 유효기간, 기본 `60`분 |
 | `REKOGNITION_MAX_COLORS` | AWS 대표색 개수, 기본 `10` |
 | `REKOGNITION_MIN_PIXEL_PERCENT` | 색 인증 최소 비중, 기본 `2.0`% |
-| `APP_WITHDRAWAL_RETRY_ENABLED` | 실패한 탈퇴 정리 재시도, 기본 `true` |
+| `APP_WITHDRAWAL_RETRY_ENABLED` | 회원탈퇴 정리 자동 재시도, 기본 `true` |
 
 카카오 키 없이도 자체 로그인과 로컬 미션 개발은 가능합니다. 실제 AWS 호출은 SDK 기본 인증을 사용합니다. EC2에서는 연결된 IAM Role을 사용하고, 개발 PC에서는 별도로 허용된 개발용 인증이 필요합니다. 실제 비밀값은 저장소에 기록하지 않습니다.
 
@@ -141,7 +149,7 @@ DB만 연결해서 개발할 때는 `AWS_ENABLED=false`를 명시합니다. 두 
 java -jar target/backend-0.1.0-SNAPSHOT.jar
 ```
 
-JAR 실행에도 앞서 설명한 환경변수가 필요합니다. 자동 테스트는 H2와 모의 외부 연동을 사용하므로 실제 AWS·카카오 SDK 연동 검증과 구분합니다.
+JAR 실행에도 앞서 설명한 환경변수가 필요합니다. 자동 테스트는 H2와 외부 인터페이스 대체 구현을 사용해 독립적으로 실행합니다.
 
 ## 저장소 및 패키지 구조
 
@@ -184,7 +192,7 @@ Backend/
 
 조합권은 미사용 시 누적되고 하루 1회 사용할 수 있습니다. 조합 예약 미션의 인증일도 누적 일수에 포함하며, 인증된 색 2종류가 있어야 조합할 수 있습니다. 조합 결과는 즉시 도감에 등록되지 않고 예약일의 사진 인증 성공 후 등록됩니다.
 
-사진은 JPEG/PNG 파일당 **5MiB**, 요청 전체 **6MiB**, 최대 **2천만 픽셀**을 허용합니다. 투명 PNG는 **AWS 호출 전 흰 배경에 합성한 동일 이미지**로 분석·재검증·저장합니다. AWS가 실패로 판정하면 원본 픽셀 기반 대표색으로 한 번 재검증하며, 성공한 사진만 S3에 저장합니다. 응답 대표색은 최대 5개, `matchedIndex`는 1부터 시작합니다. S3 조회 URL은 기본 60분 유효합니다.
+사진은 JPEG/PNG 파일당 **5MiB**, 요청 전체 **6MiB**, 최대 **2천만 픽셀**을 허용합니다. 투명 PNG는 **AWS 호출 전 흰 배경에 합성한 동일 이미지**로 분석·재검증·저장합니다. AWS 대표색 분석과 원본 픽셀 기반 보조 분석을 단계적으로 적용하며, 인증된 사진을 S3에 저장합니다. 응답 대표색은 최대 5개, `matchedIndex`는 1부터 시작합니다. S3 조회 URL은 기본 60분 유효합니다.
 
 인증 API는 물듦 액세스 JWT를 `Authorization: Bearer <accessToken>`에 사용합니다. 액세스 토큰은 기본 1시간, 리프레시 토큰은 기본 14일이며 갱신 시 둘 다 교체합니다. 계정당 최신 갱신 세션 1개를 유지합니다. Swagger Authorize에는 액세스 토큰 값만 입력합니다.
 
@@ -200,7 +208,7 @@ Backend/
 | 미션·사진 | `GET /api/missions/today`, `POST /api/missions/today/verify` | [미션·컬러 API](docs/mission-color-api.md) |
 | 컬렉션 | `GET /api/collections/monthly`, `GET /api/collections/{missionId}`, `DELETE /api/collections/{missionId}/photo` | [미션·컬러 API](docs/mission-color-api.md) |
 | 도감·조합 | `GET /api/colors`, `GET /api/colors/{userColorId}`, `GET /api/colors/mix/preview`, `POST /api/colors/mix` | [미션·컬러 API](docs/mission-color-api.md) |
-| 회원탈퇴 | `DELETE /api/users/me` | [탈퇴·실패 처리](docs/withdrawal-api.md) |
+| 회원탈퇴 | `DELETE /api/users/me` | [회원탈퇴](docs/withdrawal-api.md) |
 
 ## 운영 및 CI/CD
 
@@ -215,20 +223,7 @@ flowchart LR
 
 - **CI**: `develop/main` 대상 PR에서 Java 17·`local`·`AWS_ENABLED=false`로 `clean verify` 실행.
 - **CD**: `main` push 시 빌드·테스트 → JAR 전송 → `muldeum.service` 재시작 → health 확인. 문서 PR도 main 병합 시 현재 CD가 실행됩니다.
-- 배포 실패 시 이전 JAR로 복구하며, DB 변경은 되돌리지 않습니다.
 - EC2는 Java 17 JAR와 systemd를 사용합니다. 운영 환경변수는 서비스의 `/etc/muldeum.env`에서 관리합니다.
 - GitHub 배포 Secrets: `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, `EC2_KNOWN_HOSTS`.
 
 자세한 운영 준비와 배포 절차는 [배포 문서](docs/deployment.md), 브랜치·PR 규칙은 [협업 가이드](CONTRIBUTING.md)를 참고하세요.
-
-## 팀 및 참고
-
-| 담당 | 구성 |
-| --- | --- |
-| Backend | 진저 — 인증·회원·AWS·CI/CD / 환 — 미션·사진 인증·컬렉션·색 조합 |
-| Frontend | 구민·리야·차밍 — Flutter ([프론트 저장소](https://github.com/UMC11th-hackathon-team-C/Frontend)) |
-
-프론트는 별도 저장소에서 작업하며 이 서버의 HTTP API를 사용합니다. 화면·앱 실행 방식은 프론트 저장소를 참고하세요.
-
-- [기능 명세서](https://app.notion.com/p/c11c3afd86d782d48c72014b8c4d3d03)
-- [ERDCloud](https://www.erdcloud.com/d/WkvWM8oRPzqJAbeJJ)
