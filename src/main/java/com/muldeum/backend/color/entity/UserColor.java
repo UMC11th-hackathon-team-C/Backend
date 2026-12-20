@@ -58,7 +58,7 @@ public class UserColor {
     private Color parentColor2;
 
     @CreatedDate
-    @Column(name = "acquired_at", nullable = false, updatable = false)
+    @Column(name = "acquired_at", nullable = false)
     private LocalDateTime acquiredAt;
 
     @LastModifiedDate
@@ -95,6 +95,12 @@ public class UserColor {
     public void recordVerification(String photoKey) {
         this.verifyCount += 1;
         this.representativePhotoUrl = photoKey;
+    }
+
+    // 이전 버전의 미인증 조합 항목은 첫 사진 인증일을 획득일로 정정합니다.
+    public void recordVerification(String photoKey, LocalDateTime verifiedAt) {
+        if (verifyCount == 0) this.acquiredAt = verifiedAt;
+        recordVerification(photoKey);
     }
 
     // 대표 사진이 삭제되었을 때 다른 인증 사진(또는 null)으로 교체

@@ -115,8 +115,18 @@
 ```
 
 - `saveToCollection`은 생략 시 `true`로 동작합니다.
-  - `true` ("도감에 저장하기"): 조합 기회 차감 + 도감 등록 + 내일의 색 예약 (`userColorId`, `reservedDate` 반환)
+  - `true`: 조합 기회 차감 + 내일 미션 예약만 수행 (`userColorId: null`, `reservedDate` 반환). 도감에는 아직 등록하지 않습니다.
   - `false` ("저장하지 않을래요"): 무한 재시도 방지를 위해 조합 기회 및 당일 1회 제한만 차감 (`userColorId: null`, `reservedDate: null`)
+
+- `saveToCollection`이라는 JSON 필드명은 기존 앱과의 호환을 위해 유지합니다. 화면 문구는 “내일 미션으로 예약”을 권장합니다.
+- 조합 응답의 `userColorId`는 항상 `null`입니다. 조합 결과를 도감 목록에 바로 추가하지 말고, `tomorrowColor`로 예약 상태만 표시합니다.
+- 예약일(KST)에 `POST /api/missions/today/verify`로 사진 인증에 성공하면 도감에 등록됩니다. 실패하거나 인증하지 않으면 등록되지 않습니다.
+- 새로 획득하는 조합 색은 `acquireType=MIXED`, `verifyCount=1`이며 조합 재료 두 색을 유지합니다. 이미 보유한 색이면 항목을 추가하지 않고 인증 횟수·대표 사진만 갱신하며 최초 획득 방법은 유지합니다.
+- 도감 목록·상세·프로필 색 개수·조합 재료·조합 기회 계산에는 인증 횟수가 1 이상인 색만 포함합니다. 이전 버전의 미인증 조합 항목(0회)은 삭제하지 않고 숨기며, 이후 인증하면 기존 항목을 갱신합니다. 사진만 삭제한 인증 색은 계속 포함합니다.
+
+### DB 반영
+
+`daily_missions`에 nullable FK `parent_color1_id`, `parent_color2_id`를 추가하여 예약 시 재료를 보관합니다. MySQL 프로필의 `ddl-auto=update` 환경에서는 배포 시 추가됩니다. 스키마를 수동 관리한다면 배포 전에 두 컬럼과 `colors(id)` FK를 추가해야 합니다. 기존 예약의 재료 정보가 없으면 인증 후에도 부모 색은 null일 수 있습니다. 데이터 삭제나 조합 기회 환급은 수행하지 않습니다.
 
 ---
 

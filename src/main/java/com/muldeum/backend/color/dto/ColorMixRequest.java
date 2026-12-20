@@ -9,11 +9,11 @@ public record ColorMixRequest(
 
         @NotNull(message = "두 번째 재료 색상을 선택해 주세요.") Long secondColorId,
 
-        @Schema(description = "도감 저장 및 내일의 색 예약 여부 (기본값 true, false면 조합 기회만 차감)", example = "true")
+        @Schema(description = "내일 미션 예약 여부. 도감 등록은 사진 인증 성공 후 수행 (기본값 true, false면 조합 기회만 차감)", example = "true")
         Boolean saveToCollection) {
 
-    // 생략(null) 시 기존 명세와 동일하게 도감 저장 및 내일의 색 예약을 수행
-    public boolean shouldSaveToCollection() {
+    // 기존 JSON 필드명은 호환을 위해 유지하며, 생략(null) 시 내일 미션을 예약합니다.
+    public boolean shouldReserveForTomorrow() {
         return saveToCollection == null || saveToCollection;
     }
 }
