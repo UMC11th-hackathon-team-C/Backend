@@ -6,7 +6,7 @@ import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Pattern;
 
 public record NicknameRequest(
-        @NotBlank @Size(min = 2, max = 10)
-        @Pattern(regexp = "^\\S(?:.*\\S)$", message = "닉네임 앞뒤 공백을 제거해 주세요.")
-        @Schema(description = "중복 불가, 2~10자. 앞뒤 공백 불가", example = "진저") String nickname) {
+        @NotBlank @Size(min = 1, max = 6)
+        @Pattern(regexp = "^\\S(?:.*\\S)?$", message = "닉네임 앞뒤 공백을 제거해 주세요.")
+        @Schema(description = "중복 불가, 1~6자. 앞뒤 공백 불가", example = "진저") String nickname) {
 }

@@ -33,6 +33,7 @@ class LocalAuthIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired UserRepository users;
     @Autowired PasswordEncoder passwords;
+    @Autowired com.muldeum.backend.auth.service.TokenService tokens;
 
     @BeforeEach
     void clear() {
@@ -115,16 +116,16 @@ class LocalAuthIntegrationTest {
                 body("a".repeat(21), "Example1234!", "진저"), body("ginger", "12345678", "진저"),
                 body("ginger", "abcdefgh", "진저"), body("ginger", "한글Ab12345", "진저"),
                 body("ginger", "Ab1     ", "진저"), body("ginger", "Ab1" + "x".repeat(62), "진저"),
-                body("ginger", "Ab123456", "진"), "{}", "{")) {
+                body("ginger", "Ab123456", ""), "{}", "{")) {
             mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content(invalid))
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
         }
         assertThat(users.count()).isZero();
         mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
-                        .content(body("a".repeat(20), "Ab1" + "x".repeat(61), "열글자닉네임테스트요")))
+                        .content(body("a".repeat(20), "Ab1" + "x".repeat(61), "가나다라마바")))
                 .andExpect(status().isCreated());
         mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
-                        .content(body("abcd", "Ab123456", "최소")))
+                        .content(body("abcd", "Ab123456", "진")))
                 .andExpect(status().isCreated());
     }
 
@@ -156,6 +157,53 @@ class LocalAuthIntegrationTest {
                     .andExpect(status().isOk()).andExpect(jsonPath("$.result.userId").value(user.getId()));
             users.deleteAll();
         }
+    }
+
+    @Test
+    void nicknameCheckAndInitialSettingAcceptOneAndSixCharacters() throws Exception {
+        for (String nickname : List.of("강", "가나다라마바")) {
+            mvc.perform(get("/api/users/check-nickname").param("nickname", nickname))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.result.available").value(true));
+            User user = users.saveAndFlush(User.kakao("nickname-" + nickname.length()));
+            String token = tokens.issue(user).accessToken();
+            mvc.perform(patch("/api/users/me/nickname").header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of("nickname", nickname))))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.result.nickname").value(nickname));
+            mvc.perform(get("/api/users/check-nickname").param("nickname", nickname))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.result.available").value(false));
+        }
+    }
+
+    @Test
+    void allNicknameInputsRejectEmptySevenCharactersAndOuterWhitespace() throws Exception {
+        User user = users.saveAndFlush(User.kakao("nickname-invalid"));
+        String token = tokens.issue(user).accessToken();
+        for (String nickname : List.of("", " ", "가나다라마바사", " 가", "가 ")) {
+            mvc.perform(get("/api/users/check-nickname").param("nickname", nickname))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
+            mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                            .content(body("newuser", "Example1234!", nickname)))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
+            mvc.perform(patch("/api/users/me/nickname").header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of("nickname", nickname))))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON400"));
+        }
+        assertThat(users.findById(user.getId()).orElseThrow().getNickname()).isNull();
+    }
+
+    @Test
+    void existingLongNicknameStillAllowsLoginAndProfile() throws Exception {
+        String nickname = "가".repeat(7);
+        User user = users.saveAndFlush(User.local("legacyuser", passwords.encode("Example1234!"), nickname));
+        String response = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(body("legacyuser", "Example1234!", nickname)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String token = mapper.readTree(response).path("result").path("accessToken").asText();
+        mvc.perform(get("/api/users/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.nickname").value(nickname));
+        assertThat(users.findById(user.getId()).orElseThrow().getNickname()).isEqualTo(nickname);
     }
 
     @Test

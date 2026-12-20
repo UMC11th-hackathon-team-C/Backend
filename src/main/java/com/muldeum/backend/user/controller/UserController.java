@@ -61,7 +61,7 @@ public class UserController {
     }
 
     @Operation(summary = "카카오 가입 후 최초 닉네임 설정",
-            description = "2~10자, 앞뒤 공백 불가, 중복 불가. 같은 값으로 재시도하면 성공하며 기존 닉네임 변경은 제공하지 않습니다.")
+            description = "1~6자, 앞뒤 공백 불가, 중복 불가. 같은 값으로 재시도하면 성공하며 기존 닉네임 변경은 제공하지 않습니다.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "프로필 반환, needsNickname=false"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "COMMON400 닉네임 검증 실패"),
