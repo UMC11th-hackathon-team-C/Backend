@@ -146,7 +146,7 @@ class KakaoAuthIntegrationTest {
                 .andExpect(status().isUnauthorized());
         String token = login("valid");
         mvc.perform(patch("/api/users/me/nickname").header("Authorization", "Bearer " + token)
-                        .contentType("application/json").content("{\"nickname\":\"x\"}"))
+                        .contentType("application/json").content("{\"nickname\":\"abcdefg\"}"))
                 .andExpect(status().isBadRequest());
     }
 

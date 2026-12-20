@@ -18,7 +18,7 @@
 | --- | --- | --- | --- |
 | POST /api/auth/kakao | 불필요 | kakaoAccessToken: 필수 문자열, 1~4096자, 공백만 불가 | accessToken, tokenType, expiresIn(초), needsNickname, refreshToken, refreshExpiresIn(초) |
 | GET /api/users/me | 물듦 Bearer JWT | 없음 | userId, nickname, verifiedDayCount, colorCount, needsNickname |
-| PATCH /api/users/me/nickname | 물듦 Bearer JWT | nickname: 필수 문자열, 2~10자, 앞뒤 공백 불가 | 내 정보와 동일 |
+| PATCH /api/users/me/nickname | 물듦 Bearer JWT | nickname: 필수 문자열, 1~6자, 앞뒤 공백 불가 | 내 정보와 동일 |
 
 로그인 요청:
 
