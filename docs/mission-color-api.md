@@ -5,7 +5,7 @@
 
 ## 프론트엔드 필수 연동 규칙
 
-1. **이미지 업로드 제한**: `POST /api/missions/today/verify`는 **5MB 이하의 JPEG 또는 PNG**만 허용합니다(최대 2천만 픽셀). 아이폰 촬영 원본(HEIC)은 반드시 JPEG로 변환·압축해 전송해 주세요.
+1. **이미지 업로드 제한**: `POST /api/missions/today/verify`는 **5MB 이하의 JPEG 또는 PNG**만 허용합니다(최대 2천만 픽셀). 아이폰 촬영 원본(HEIC)은 반드시 JPEG로 변환·압축해 전송해 주세요. 투명 PNG는 서버에서 흰 배경에 합성한 불투명 PNG로 바꿔 AWS 분석·재검증·S3 저장에 동일하게 사용합니다. 변환 후에도 5MB 제한이 적용됩니다.
 2. **S3 이미지 URL 유효시간**: `photoUrl`, `representativePhotoUrl`은 **60분간 유효한 S3 Presigned URL**입니다. 로컬 스토리지에 URL을 영구 캐싱하지 말고 API 응답의 최신 URL을 그대로 렌더링해 주세요.
 3. **도감 기본 12색 기준** (UI·DB 파스텔 HEX 고정):
    - `빨강(#FFA8A0)`, `주황(#FFC48A)`, `노랑(#FFE680)`, `연두(#CEDA9D)`, `초록(#9FE3B4)`, `하늘(#9EDCF2)`, `파랑(#A9B9FF)`, `남색(#B8A1E3)`, `보라(#DCC2FA)`, `분홍(#FFB4D5)`, `먹색(#8E8E96)`, `회색(#E4E4E7)`

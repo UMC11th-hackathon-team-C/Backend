@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockMultipartFile;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -154,6 +155,86 @@ class MissionServiceColorFallbackTest {
         assertThat(response.isVerified()).isFalse();
         verify(primaryLocal).analyze(any());
         verify(localFallbackAnalyzer, never()).analyze(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"#FF0000,0", "#FF0000,1", "#A9B9FF,0", "#A9B9FF,1"})
+    void removesHiddenColorBeforePrimaryAnalyzer(String hiddenHex, int alpha) throws Exception {
+        stubTodayMission("test", "#FF0000".equals(hiddenHex) ? "#FFA8A0" : "#A9B9FF");
+        when(awsAnalyzer.analyze(any())).thenAnswer(invocation -> {
+            BufferedImage received = ImageIO.read(new java.io.ByteArrayInputStream(invocation.getArgument(0)));
+            assertThat(received.getColorModel().hasAlpha()).isFalse();
+            int center = received.getRGB(16, 16);
+            assertThat((center >> 16) & 255).isGreaterThanOrEqualTo(254);
+            assertThat((center >> 8) & 255).isGreaterThanOrEqualTo(254);
+            assertThat(center & 255).isGreaterThanOrEqualTo(254);
+            return new LocalImageColorAnalyzer(10).analyze(invocation.getArgument(0));
+        });
+
+        MissionVerifyResponse response = missionService.verifyTodayPhoto(USER_ID, alphaPng(hiddenHex, alpha));
+
+        assertThat(response.isVerified()).isFalse();
+        verify(photoStorage, never()).uploadMissionPhoto(anyLong(), anyLong(), any(), anyString());
+    }
+
+    @Test
+    void usesSameCompositedImageForAnalysisAndStorage() throws Exception {
+        stubTodayMission("red", "#FFA8A0");
+        when(awsAnalyzer.analyze(any())).thenAnswer(invocation ->
+                new LocalImageColorAnalyzer(10).analyze(invocation.getArgument(0)));
+
+        MissionVerifyResponse response = missionService.verifyTodayPhoto(USER_ID, alphaPng("#FF0000", 128));
+
+        assertThat(response.isVerified()).isTrue();
+        var analyzed = ArgumentCaptor.forClass(byte[].class);
+        var stored = ArgumentCaptor.forClass(byte[].class);
+        verify(awsAnalyzer).analyze(analyzed.capture());
+        verify(photoStorage).uploadMissionPhoto(anyLong(), anyLong(), stored.capture(), anyString());
+        assertThat(stored.getValue()).isEqualTo(analyzed.getValue());
+        BufferedImage normalized = ImageIO.read(new java.io.ByteArrayInputStream(analyzed.getValue()));
+        assertThat(normalized.getColorModel().hasAlpha()).isFalse();
+        assertThat(normalized.getRGB(16, 16) & 0xFFFFFF).isEqualTo(0xFF7F7F);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"png,image/png", "jpg,image/jpeg"})
+    void preservesOpaquePngAndJpegBytes(String format, String contentType) throws Exception {
+        stubTodayMission("blue", "#A9B9FF");
+        when(awsAnalyzer.analyze(any())).thenReturn(new ColorAnalysisResult(
+                List.of(new DominantColor("#4169E1", 0x41, 0x69, 0xE1, 100.0)), List.of()));
+        BufferedImage image = new BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        graphics.setColor(new java.awt.Color(0x4169E1));
+        graphics.fillRect(0, 0, 32, 32);
+        graphics.dispose();
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, format, bytes);
+
+        MissionVerifyResponse response = missionService.verifyTodayPhoto(USER_ID,
+                new MockMultipartFile("image", "opaque." + format, contentType, bytes.toByteArray()));
+
+        assertThat(response.isVerified()).isTrue();
+        var analyzed = ArgumentCaptor.forClass(byte[].class);
+        verify(awsAnalyzer).analyze(analyzed.capture());
+        assertThat(analyzed.getValue()).isEqualTo(bytes.toByteArray());
+    }
+
+    private MockMultipartFile alphaPng(String hexCode, int alpha) throws Exception {
+        BufferedImage image = new BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 32; y++) {
+            for (int x = 0; x < 32; x++) {
+                image.setRGB(x, y, 0xFFFFFFFF);
+            }
+        }
+        int argb = (alpha << 24) | Integer.parseInt(hexCode.substring(1), 16);
+        for (int y = 8; y < 24; y++) {
+            for (int x = 8; x < 24; x++) {
+                image.setRGB(x, y, argb);
+            }
+        }
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", bytes);
+        return new MockMultipartFile("image", "alpha.png", "image/png", bytes.toByteArray());
     }
 
     private void stubTodayMission(String colorName, String hexCode) {
