@@ -37,6 +37,14 @@ public class DailyMission extends BaseTimeEntity {
     @JoinColumn(name = "color_id", nullable = false)
     private Color color;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_color1_id")
+    private Color parentColor1;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_color2_id")
+    private Color parentColor2;
+
     @Column(name = "mission_date", nullable = false)
     private LocalDate missionDate;
 
@@ -77,19 +85,32 @@ public class DailyMission extends BaseTimeEntity {
 
     // 색 조합으로 내일의 미션 예약 생성
     public static DailyMission mixedMission(User user, Color color, LocalDate missionDate) {
+        return mixedMission(user, color, missionDate, null, null);
+    }
+
+    public static DailyMission mixedMission(User user, Color color, LocalDate missionDate,
+            Color parentColor1, Color parentColor2) {
         DailyMission mission = new DailyMission();
         mission.user = user;
-        mission.color = color;
         mission.missionDate = missionDate;
-        mission.sourceType = MissionSourceType.MIXED;
+        mission.updateReservedColor(color, parentColor1, parentColor2);
         return mission;
     }
 
     // 미인증 상태의 내일 미션 색상을 조합 결과 색으로 갱신
     public void updateReservedColor(Color color) {
+        updateReservedColor(color, null, null);
+    }
+
+    public void updateReservedColor(Color color, Color parentColor1, Color parentColor2) {
         this.color = color;
         this.sourceType = MissionSourceType.MIXED;
+        this.parentColor1 = parentColor1;
+        this.parentColor2 = parentColor2;
     }
+
+    public Color getParentColor1() { return parentColor1; }
+    public Color getParentColor2() { return parentColor2; }
 
     // 사진 색상 인증 통과 시 인증 완료 기록
     public void markVerified(String photoKey, String extractedHexCode, double similarityScore, LocalDateTime verifiedAt) {

@@ -51,6 +51,7 @@ class MockMissionApiIntegrationTest {
 
     @BeforeEach
     void setup() {
+        setDate(LocalDate.of(2026, 12, 20));
         dailyMissions.deleteAll();
         userColors.deleteAll();
         users.deleteAll();
@@ -59,6 +60,25 @@ class MockMissionApiIntegrationTest {
         user.setInitialNickname("검증회원");
         testUser = users.saveAndFlush(user);
         authorization = "Bearer " + tokens.issue(testUser).accessToken();
+    }
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class TimeTestConfig {
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        Clock testClock() { return new AdjustableClock(); }
+    }
+
+    static class AdjustableClock extends Clock {
+        private java.time.Instant current = java.time.Instant.parse("2026-12-20T03:00:00Z");
+        @Override public java.time.ZoneId getZone() { return java.time.ZoneId.of("Asia/Seoul"); }
+        @Override public Clock withZone(java.time.ZoneId zone) { return Clock.fixed(current, zone); }
+        @Override public java.time.Instant instant() { return current; }
+    }
+
+    private void setDate(LocalDate date) {
+        ((AdjustableClock) clock).current = date.atTime(12, 0)
+                .atZone(java.time.ZoneId.of("Asia/Seoul")).toInstant();
     }
 
     private byte[] solidColorImage(String format, String hexCode) throws Exception {
@@ -189,7 +209,7 @@ class MockMissionApiIntegrationTest {
     }
 
     @Test
-    void colorMixWithSaveRegistersColorAndReservesTomorrow() throws Exception {
+    void colorMixWithSaveOnlyReservesTomorrow() throws Exception {
         List<Color> palette = colors.findAllByDefaultPaletteTrueOrderByIdAsc();
         for (int i = 0; i < 7; i++) {
             userColors.save(UserColor.verified(testUser, palette.get(i), "missions/1/" + i + ".jpg"));
@@ -197,18 +217,116 @@ class MockMissionApiIntegrationTest {
         Color red = palette.stream().filter(c -> c.getName().equals("빨강")).findFirst().orElseThrow();
         Color blue = palette.stream().filter(c -> c.getName().equals("파랑")).findFirst().orElseThrow();
 
-        // saveToCollection 생략 시 기본 true -> 도감 등록 + 내일의 색 예약
+        // saveToCollection 생략 시 기본 true -> 내일 미션만 예약
         mvc.perform(post("/api/colors/mix").header("Authorization", authorization)
                         .contentType("application/json")
                         .content("{\"firstColorId\":" + red.getId() + ",\"secondColorId\":" + blue.getId() + "}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.newColor.name").value("보라"))
-                .andExpect(jsonPath("$.result.userColorId").isNumber())
+                .andExpect(jsonPath("$.result.userColorId").isEmpty())
                 .andExpect(jsonPath("$.result.reservedDate").value(LocalDate.now(clock).plusDays(1).toString()));
 
         mvc.perform(get("/api/missions/today").header("Authorization", authorization))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.tomorrowColor.name").value("보라"));
+    }
+
+    @Test
+    void mixedColorRequiresNextDayPhotoAndKeepsRecipeAfterVerification() throws Exception {
+        List<Color> palette = colors.findAllByDefaultPaletteTrueOrderByIdAsc();
+        for (int i = 0; i < 7; i++) {
+            userColors.save(UserColor.verified(testUser, palette.get(i), "seed/" + i));
+        }
+        Color red = palette.get(0), blue = palette.get(6), purple = palette.get(8);
+        mvc.perform(post("/api/colors/mix").header("Authorization", authorization)
+                        .contentType("application/json")
+                        .content("{\"firstColorId\":" + red.getId() + ",\"secondColorId\":" + blue.getId()
+                                + ",\"saveToCollection\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.userColorId").isEmpty())
+                .andExpect(jsonPath("$.result.reservedDate").value("2026-12-21"));
+        assertThat(userColors.findByUserIdAndColorId(testUser.getId(), purple.getId())).isEmpty();
+        mvc.perform(get("/api/colors").header("Authorization", authorization))
+                .andExpect(jsonPath("$.result.collectedCount").value(7))
+                .andExpect(jsonPath("$.result.availableMixCount").value(0));
+
+        setDate(LocalDate.of(2026, 12, 21));
+        mvc.perform(get("/api/missions/today").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.sourceType").value("MIXED"))
+                .andExpect(jsonPath("$.result.hexCode").value(purple.getHexCode()));
+        var wrong = new MockMultipartFile("image", "wrong.png", "image/png", solidColorImage("png", "#00FF00"));
+        mvc.perform(multipart("/api/missions/today/verify").file(wrong).header("Authorization", authorization))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.isVerified").value(false));
+        assertThat(userColors.countByUserId(testUser.getId())).isEqualTo(7);
+        var photo = new MockMultipartFile("image", "purple.png", "image/png", solidColorImage("png", purple.getHexCode()));
+        String json = mvc.perform(multipart("/api/missions/today/verify").file(photo).header("Authorization", authorization))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.isVerified").value(true))
+                .andReturn().getResponse().getContentAsString();
+        long userColorId = mapper.readTree(json).path("result").path("userColorId").asLong();
+        mvc.perform(get("/api/colors/" + userColorId).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.acquireType").value("MIXED"))
+                .andExpect(jsonPath("$.result.verifyCount").value(1))
+                .andExpect(jsonPath("$.result.acquiredDate").value("2026-12-21"))
+                .andExpect(jsonPath("$.result.parentColor1.colorId").value(red.getId()))
+                .andExpect(jsonPath("$.result.parentColor2.colorId").value(blue.getId()));
+        mvc.perform(get("/api/users/me").header("Authorization", authorization))
+                .andExpect(jsonPath("$.result.colorCount").value(8));
+        mvc.perform(multipart("/api/missions/today/verify").file(photo).header("Authorization", authorization))
+                .andExpect(status().isConflict());
+        assertThat(userColors.countByUserId(testUser.getId())).isEqualTo(8);
+
+        long missionId = dailyMissions.findByUserIdAndMissionDateWithColor(
+                testUser.getId(), LocalDate.now(clock)).orElseThrow().getId();
+        mvc.perform(delete("/api/collections/" + missionId + "/photo").header("Authorization", authorization))
+                .andExpect(status().isOk());
+        assertThat(userColors.countByUserId(testUser.getId())).isEqualTo(8);
+    }
+
+    @Test
+    void legacyUnverifiedMixedColorIsHiddenUntilPhotoVerification() throws Exception {
+        List<Color> palette = colors.findAllByDefaultPaletteTrueOrderByIdAsc();
+        Color red = palette.get(0), blue = palette.get(6), purple = palette.get(8);
+        UserColor legacy = userColors.saveAndFlush(UserColor.mixed(testUser, purple, red, blue));
+        mvc.perform(get("/api/colors").header("Authorization", authorization))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.collectedCount").value(0));
+        mvc.perform(get("/api/users/me").header("Authorization", authorization))
+                .andExpect(jsonPath("$.result.colorCount").value(0));
+        mvc.perform(get("/api/colors/" + legacy.getId()).header("Authorization", authorization))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/colors/mix/preview").param("firstColorId", purple.getId().toString())
+                        .param("secondColorId", red.getId().toString()).header("Authorization", authorization))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COLOR400"));
+        setDate(LocalDate.of(2026, 12, 21));
+        // 기존 버전에서 생성되어 재료 정보가 없는 예약도 인증할 수 있습니다.
+        dailyMissions.saveAndFlush(com.muldeum.backend.mission.entity.DailyMission.mixedMission(
+                testUser, purple, LocalDate.now(clock)));
+        var photo = new MockMultipartFile("image", "purple.png", "image/png", solidColorImage("png", purple.getHexCode()));
+        mvc.perform(multipart("/api/missions/today/verify").file(photo).header("Authorization", authorization))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.userColorId").value(legacy.getId()));
+        mvc.perform(get("/api/colors/" + legacy.getId()).header("Authorization", authorization))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.verifyCount").value(1))
+                .andExpect(jsonPath("$.result.acquiredDate").value("2026-12-21"));
+        assertThat(userColors.count()).isEqualTo(1);
+    }
+
+    @Test
+    void verifyingAlreadyOwnedMixedResultDoesNotDuplicateOrChangeOriginalAcquireType() throws Exception {
+        List<Color> palette = colors.findAllByDefaultPaletteTrueOrderByIdAsc();
+        Color red = palette.get(0), yellow = palette.get(2), orange = palette.get(1);
+        for (int i = 0; i < 7; i++) userColors.save(UserColor.verified(testUser, palette.get(i), "seed/" + i));
+        mvc.perform(post("/api/colors/mix").header("Authorization", authorization).contentType("application/json")
+                        .content("{\"firstColorId\":" + red.getId() + ",\"secondColorId\":" + yellow.getId() + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.userColorId").isEmpty());
+        setDate(LocalDate.of(2026, 12, 21));
+        var photo = new MockMultipartFile("image", "orange.png", "image/png", solidColorImage("png", orange.getHexCode()));
+        mvc.perform(multipart("/api/missions/today/verify").file(photo).header("Authorization", authorization))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.isVerified").value(true));
+        UserColor owned = userColors.findByUserIdAndColorId(testUser.getId(), orange.getId()).orElseThrow();
+        assertThat(owned.getVerifyCount()).isEqualTo(2);
+        assertThat(owned.getAcquireType().name()).isEqualTo("VERIFIED");
+        assertThat(userColors.countByUserId(testUser.getId())).isEqualTo(7);
     }
 
     @Test

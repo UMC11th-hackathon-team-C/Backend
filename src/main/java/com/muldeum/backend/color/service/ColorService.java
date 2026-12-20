@@ -182,33 +182,24 @@ public class ColorService {
         // 저장하지 않더라도 무한 리롤을 막기 위해 조합 기회와 일일 사용 기록은 항상 차감
         user.useMixChance(today);
 
-        Long resultUserColorId = null;
         LocalDate reservedDate = null;
-        int totalCollectedAfter = owned.size();
 
-        if (request.shouldSaveToCollection()) {
-            UserColor savedUserColor = ownedByColorId.get(newColor.getId());
-            if (savedUserColor == null) {
-                savedUserColor = userColorRepository.save(UserColor.mixed(user, newColor, parent1, parent2));
-                totalCollectedAfter += 1;
-            }
-            resultUserColorId = savedUserColor.getId();
-
-            // 도감에 저장할 때만 내일의 색 미션으로 예약
+        if (request.shouldReserveForTomorrow()) {
+            // 도감 등록은 예약일의 사진 인증에 성공했을 때만 수행합니다.
             reservedDate = today.plusDays(1);
             DailyMission tomorrowMission = dailyMissionRepository
                     .findByUserIdAndMissionDateWithColor(userId, reservedDate)
                     .orElse(null);
             if (tomorrowMission == null) {
-                dailyMissionRepository.save(DailyMission.mixedMission(user, newColor, reservedDate));
+                dailyMissionRepository.save(DailyMission.mixedMission(user, newColor, reservedDate, parent1, parent2));
             } else {
-                tomorrowMission.updateReservedColor(newColor);
+                tomorrowMission.updateReservedColor(newColor, parent1, parent2);
             }
         }
 
-        int remainingAvailableMix = calculateAvailableMixCount(totalCollectedAfter, user.getMixCountUsed());
+        int remainingAvailableMix = calculateAvailableMixCount(owned.size(), user.getMixCountUsed());
         return new ColorMixResponse(
-                resultUserColorId,
+                null,
                 toColorSummary(newColor),
                 toColorSummary(parent1),
                 toColorSummary(parent2),

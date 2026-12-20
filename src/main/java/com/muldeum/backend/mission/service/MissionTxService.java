@@ -7,6 +7,7 @@ import com.muldeum.backend.color.repository.UserColorRepository;
 import com.muldeum.backend.global.exception.BusinessException;
 import com.muldeum.backend.global.exception.ErrorCode;
 import com.muldeum.backend.mission.entity.DailyMission;
+import com.muldeum.backend.mission.entity.MissionSourceType;
 import com.muldeum.backend.mission.repository.DailyMissionRepository;
 import com.muldeum.backend.user.entity.User;
 import com.muldeum.backend.user.repository.UserRepository;
@@ -82,11 +83,20 @@ public class MissionTxService {
         Color targetColor = mission.getColor();
         UserColor userColor = userColorRepository.findByUserIdAndColorId(userId, targetColor.getId())
                 .map(existing -> {
-                    existing.recordVerification(objectKey);
+                    existing.recordVerification(objectKey, verifiedAt);
                     return existing;
                 })
-                .orElseGet(() -> userColorRepository.save(
-                        UserColor.verified(mission.getUser(), targetColor, objectKey)));
+                .orElseGet(() -> {
+                    UserColor acquired;
+                    if (mission.getSourceType() == MissionSourceType.MIXED) {
+                        acquired = UserColor.mixed(mission.getUser(), targetColor,
+                                mission.getParentColor1(), mission.getParentColor2());
+                        acquired.recordVerification(objectKey);
+                    } else {
+                        acquired = UserColor.verified(mission.getUser(), targetColor, objectKey);
+                    }
+                    return userColorRepository.save(acquired);
+                });
 
         return userColor.getId();
     }

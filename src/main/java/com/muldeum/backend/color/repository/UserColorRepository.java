@@ -16,15 +16,16 @@ public interface UserColorRepository extends JpaRepository<UserColor, Long> {
     @Query("delete from UserColor uc where uc.user.id = :userId")
     void deleteAllForWithdrawal(@Param("userId") Long userId);
 
-    long countByUserId(Long userId);
+    @Query("select count(uc) from UserColor uc where uc.user.id = :userId and uc.verifyCount > 0")
+    long countByUserId(@Param("userId") Long userId);
 
     @Query("select uc from UserColor uc join fetch uc.color "
-            + "where uc.user.id = :userId order by uc.acquiredAt asc, uc.id asc")
+            + "where uc.user.id = :userId and uc.verifyCount > 0 order by uc.acquiredAt asc, uc.id asc")
     List<UserColor> findAllByUserIdWithColor(@Param("userId") Long userId);
 
     @Query("select uc from UserColor uc join fetch uc.color "
             + "left join fetch uc.parentColor1 left join fetch uc.parentColor2 "
-            + "where uc.id = :id and uc.user.id = :userId")
+            + "where uc.id = :id and uc.user.id = :userId and uc.verifyCount > 0")
     Optional<UserColor> findDetailByIdAndUserId(
             @Param("id") Long id,
             @Param("userId") Long userId);
