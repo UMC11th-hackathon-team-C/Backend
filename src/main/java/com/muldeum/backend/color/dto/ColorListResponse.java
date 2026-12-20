@@ -2,7 +2,7 @@ package com.muldeum.backend.color.dto;
 
 import java.util.List;
 
-// 컬러 도감 메인 화면(보유 색 목록 + 7개당 1회 조합 게이지 + 내일 예약 색) 응답 DTO
+// 컬러 도감 메인 화면(보유 색 목록 + 7일 인증당 1회 조합 게이지 + 내일 예약 색) 응답 DTO
 public record ColorListResponse(
         int collectedCount,
         int progressCount,
@@ -17,6 +17,7 @@ public record ColorListResponse(
             Long colorId,
             String name,
             String hexCode,
-            String acquireType) {
+            String acquireType,
+            boolean canUseForMix) {
     }
 }

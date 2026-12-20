@@ -37,7 +37,7 @@ public class ColorController {
         this.colorService = colorService;
     }
 
-    @Operation(summary = "컬러 도감 목록 및 조합 게이지 조회 (E101·E104)", description = "모은 색 목록과 7개당 1회 주어지는 조합 기회 게이지, 오늘 조합 가능 여부, 내일의 예약 색을 조회합니다.")
+    @Operation(summary = "컬러 도감 목록 및 조합 게이지 조회 (E101·E104)", description = "모은 색 목록과 7일 인증당 1회 누적되는 조합 기회 게이지, 오늘 조합 가능 여부, 내일의 예약 색을 조회합니다.")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "컬러 도감 조회 성공", content = @Content(mediaType = "application/json", examples = @ExampleObject(value = """
                     {
@@ -53,8 +53,8 @@ public class ColorController {
                         "canMixToday": true,
                         "tomorrowColor": null,
                         "colors": [
-                          { "userColorId": 1, "colorId": 1, "name": "빨강", "hexCode": "#FFA8A0", "acquireType": "VERIFIED" },
-                          { "userColorId": 6, "colorId": 8, "name": "남색", "hexCode": "#B8A1E3", "acquireType": "MIXED" }
+                          { "userColorId": 1, "colorId": 1, "name": "빨강", "hexCode": "#FFA8A0", "acquireType": "VERIFIED", "canUseForMix": true },
+                          { "userColorId": 6, "colorId": 8, "name": "남색", "hexCode": "#B8A1E3", "acquireType": "MIXED", "canUseForMix": true }
                         ]
                       }
                     }

@@ -31,7 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ColorService {
 
-    private static final int COLORS_PER_MIX_CHANCE = 7;
+    private static final int VERIFIED_DAYS_PER_MIX_CHANCE = 7;
 
     private final UserRepository userRepository;
     private final ColorRepository colorRepository;
@@ -67,10 +67,17 @@ public class ColorService {
 
         List<UserColor> userColors = userColorRepository.findAllByUserIdWithColor(userId);
         int collectedCount = userColors.size();
-        int progressCount = collectedCount % COLORS_PER_MIX_CHANCE;
-        int remainingToNextMix = COLORS_PER_MIX_CHANCE - progressCount;
-        int availableMixCount = calculateAvailableMixCount(collectedCount, user.getMixCountUsed());
-        boolean canMixToday = availableMixCount > 0 && !today.equals(user.getLastMixedDate());
+        // 조합권은 도감 색 종류 수가 아닌 누적 사진 인증 일수(조합 예약 미션 인증 포함) 기준으로 7일당 1회 지급
+        int verifiedDayCount = Math.toIntExact(dailyMissionRepository.countByUserIdAndVerifiedTrue(userId));
+        int progressCount = verifiedDayCount % VERIFIED_DAYS_PER_MIX_CHANCE;
+        int remainingToNextMix = VERIFIED_DAYS_PER_MIX_CHANCE - progressCount;
+        int availableMixCount = calculateAvailableMixCount(verifiedDayCount, user.getMixCountUsed());
+        long mixableColorCount = userColors.stream()
+                .filter(uc -> uc.getVerifyCount() > 0)
+                .count();
+        boolean canMixToday = availableMixCount > 0
+                && mixableColorCount >= 2
+                && !today.equals(user.getLastMixedDate());
 
         ColorSummary tomorrowColor = dailyMissionRepository
                 .findByUserIdAndMissionDateWithColor(userId, today.plusDays(1))
@@ -83,13 +90,14 @@ public class ColorService {
                         uc.getColor().getId(),
                         uc.getColor().getName(),
                         uc.getColor().getHexCode(),
-                        uc.getAcquireType().name()))
+                        uc.getAcquireType().name(),
+                        uc.getVerifyCount() > 0))
                 .toList();
 
         return new ColorListResponse(
                 collectedCount,
                 progressCount,
-                COLORS_PER_MIX_CHANCE,
+                VERIFIED_DAYS_PER_MIX_CHANCE,
                 remainingToNextMix,
                 availableMixCount,
                 canMixToday,
@@ -129,6 +137,7 @@ public class ColorService {
 
         List<UserColor> owned = userColorRepository.findAllByUserIdWithColor(userId);
         Map<Long, Color> ownedMap = owned.stream()
+                .filter(uc -> uc.getVerifyCount() > 0)
                 .map(UserColor::getColor)
                 .collect(Collectors.toMap(Color::getId, Function.identity(), (a, b) -> a));
 
@@ -161,11 +170,13 @@ public class ColorService {
 
         UserColor firstOwned = ownedByColorId.get(request.firstColorId());
         UserColor secondOwned = ownedByColorId.get(request.secondColorId());
-        if (firstOwned == null || secondOwned == null) {
+        if (firstOwned == null || secondOwned == null
+                || firstOwned.getVerifyCount() <= 0 || secondOwned.getVerifyCount() <= 0) {
             throw new BusinessException(ErrorCode.COLOR_NOT_OWNED);
         }
 
-        int availableMixCount = calculateAvailableMixCount(owned.size(), user.getMixCountUsed());
+        int verifiedDayCount = Math.toIntExact(dailyMissionRepository.countByUserIdAndVerifiedTrue(userId));
+        int availableMixCount = calculateAvailableMixCount(verifiedDayCount, user.getMixCountUsed());
         if (availableMixCount <= 0) {
             throw new BusinessException(ErrorCode.MIX_CHANCE_EXHAUSTED);
         }
@@ -197,7 +208,7 @@ public class ColorService {
             }
         }
 
-        int remainingAvailableMix = calculateAvailableMixCount(owned.size(), user.getMixCountUsed());
+        int remainingAvailableMix = calculateAvailableMixCount(verifiedDayCount, user.getMixCountUsed());
         return new ColorMixResponse(
                 null,
                 toColorSummary(newColor),
@@ -208,8 +219,8 @@ public class ColorService {
                 false);
     }
 
-    private int calculateAvailableMixCount(int collectedCount, int mixCountUsed) {
-        return Math.max(0, (collectedCount / COLORS_PER_MIX_CHANCE) - mixCountUsed);
+    private int calculateAvailableMixCount(int verifiedDayCount, int mixCountUsed) {
+        return Math.max(0, (verifiedDayCount / VERIFIED_DAYS_PER_MIX_CHANCE) - mixCountUsed);
     }
 
     private ColorSummary toColorSummary(Color color) {
