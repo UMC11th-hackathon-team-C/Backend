@@ -63,12 +63,23 @@ public class LocalImageColorAnalyzer implements ColorAnalyzer {
         for (int y = startY; y < endY; y += step) {
             for (int x = startX; x < endX; x += step) {
                 int rgb = image.getRGB(x, y);
+                totalSamples++;
+                int alpha = (rgb >>> 24) & 0xFF;
+                // 완전 투명 픽셀의 숨은 RGB는 집계하지 않으며, 영역 전체를 분모로 유지합니다.
+                if (alpha == 0) {
+                    continue;
+                }
                 int r = (rgb >> 16) & 0xFF;
                 int g = (rgb >> 8) & 0xFF;
                 int b = rgb & 0xFF;
+                // 반투명 픽셀은 흰 배경에 합성한 색으로 판정해 숨은 원색의 오인증을 막습니다.
+                if (alpha < 255) {
+                    r = compositeOnWhite(r, alpha);
+                    g = compositeOnWhite(g, alpha);
+                    b = compositeOnWhite(b, alpha);
+                }
                 int key = ((r / 16) << 8) | ((g / 16) << 4) | (b / 16);
                 buckets.computeIfAbsent(key, k -> new Bucket()).add(r, g, b);
-                totalSamples++;
             }
         }
 
@@ -85,6 +96,10 @@ public class LocalImageColorAnalyzer implements ColorAnalyzer {
                     return new DominantColor(hex, r, g, b, percent);
                 })
                 .toList();
+    }
+
+    private static int compositeOnWhite(int channel, int alpha) {
+        return (channel * alpha + 255 * (255 - alpha) + 127) / 255;
     }
 
     private static final class Bucket {
