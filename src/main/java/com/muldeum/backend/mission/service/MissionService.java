@@ -16,7 +16,9 @@ import com.muldeum.backend.mission.infra.ColorAnalyzer;
 import com.muldeum.backend.mission.infra.DominantColor;
 import com.muldeum.backend.mission.infra.LocalImageColorAnalyzer;
 import com.muldeum.backend.mission.infra.PhotoStorage;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.DayOfWeek;
@@ -281,6 +283,7 @@ public class MissionService {
             if (bytes.length > MAX_IMAGE_BYTES) {
                 throw new MaxUploadSizeExceededException(MAX_IMAGE_BYTES);
             }
+            BufferedImage decodedImage;
             try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
                 var readers = ImageIO.getImageReaders(input);
                 if (!readers.hasNext()) {
@@ -295,17 +298,69 @@ public class MissionService {
                     reader.setInput(input, true, true);
                     // 압축 폭탄 이미지의 메모리 과다 사용을 디코딩 전에 차단
                     long pixels = (long) reader.getWidth(0) * reader.getHeight(0);
-                    if (pixels <= 0 || pixels > MAX_IMAGE_PIXELS || reader.read(0) == null) {
+                    if (pixels <= 0 || pixels > MAX_IMAGE_PIXELS) {
+                        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+                    }
+                    decodedImage = reader.read(0);
+                    if (decodedImage == null) {
                         throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
                     }
                 } finally {
                     reader.dispose();
                 }
             }
+            if (png && decodedImage.getColorModel().hasAlpha()) {
+                bytes = flattenPngOnWhite(decodedImage);
+            }
             String normalizedContentType = png ? "image/png" : "image/jpeg";
             return new ValidatedImage(bytes, normalizedContentType);
         } catch (IOException | IllegalArgumentException e) {
+            // ImageIO가 출력 용량 초과를 IOException으로 감싼 경우에도 413을 유지합니다.
+            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+                if (cause instanceof MaxUploadSizeExceededException tooLarge) {
+                    throw tooLarge;
+                }
+            }
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    // AWS·로컬 판정·S3에 모두 동일한 불투명 PNG를 전달합니다.
+    private byte[] flattenPngOnWhite(BufferedImage image) throws IOException {
+        BufferedImage opaque = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);
+        var graphics = opaque.createGraphics();
+        try {
+            graphics.setColor(java.awt.Color.WHITE);
+            graphics.fillRect(0, 0, opaque.getWidth(), opaque.getHeight());
+            graphics.drawImage(image, 0, 0, null);
+        } finally {
+            graphics.dispose();
+        }
+        try (var output = new LimitedImageBuffer()) {
+            if (!ImageIO.write(opaque, "png", output)) {
+                throw new IOException("PNG encoder unavailable");
+            }
+            return output.toByteArray();
+        }
+    }
+
+    private static final class LimitedImageBuffer extends ByteArrayOutputStream {
+        @Override
+        public synchronized void write(int value) {
+            checkSize(1);
+            super.write(value);
+        }
+
+        @Override
+        public synchronized void write(byte[] bytes, int offset, int length) {
+            checkSize(length);
+            super.write(bytes, offset, length);
+        }
+
+        private void checkSize(int additionalBytes) {
+            if ((long) count + additionalBytes > MAX_IMAGE_BYTES) {
+                throw new MaxUploadSizeExceededException(MAX_IMAGE_BYTES);
+            }
         }
     }
 
